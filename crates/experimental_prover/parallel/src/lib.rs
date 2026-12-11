@@ -135,6 +135,10 @@ pub fn init() {
     });
 }
 
+/// wasm has no `std::thread::spawn`: the embedder sets the spawner (e.g. onto Web Workers) before the pool starts.
+#[cfg(target_family = "wasm")]
+pub static SPAWN: OnceLock<fn(Box<dyn FnOnce() + Send>)> = OnceLock::new();
+
 fn pool() -> &'static Pool {
     static POOL: OnceLock<&'static Pool> = OnceLock::new();
     POOL.get_or_init(|| {
@@ -160,6 +164,9 @@ fn pool() -> &'static Pool {
         for id in 1..n {
             // Ids past the performance count are the efficiency workers.
             let qos = if id < topo.perf { Qos::Interactive } else { Qos::Utility };
+            #[cfg(target_family = "wasm")]
+            SPAWN.get().expect("parallel::SPAWN is unset")(Box::new(move || worker_main(pool_ref, id, qos)));
+            #[cfg(not(target_family = "wasm"))]
             std::thread::Builder::new()
                 .name(format!("parallel-{id}"))
                 .spawn(move || worker_main(pool_ref, id, qos))
