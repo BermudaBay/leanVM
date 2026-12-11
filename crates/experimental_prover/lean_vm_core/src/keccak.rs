@@ -158,8 +158,9 @@ impl Steps for Sink<'_> {
 pub(crate) fn while_executing<R>(run: impl FnOnce(&mut dyn Steps) -> R) -> (R, Blocks) {
     let (jobs, queue) = std::sync::mpsc::channel::<Job>();
     let queue = std::sync::Mutex::new(queue);
-    // More workers than this slow the executing thread by more than they finish early.
-    let workers = parallel::num_threads() / 2;
+    // More workers than this slow the executing thread by more than they finish early. None on wasm, where
+    // `std::thread::scope` cannot spawn.
+    let workers = if cfg!(target_family = "wasm") { 0 } else { parallel::num_threads() / 2 };
     let (result, lanes, steps) = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
