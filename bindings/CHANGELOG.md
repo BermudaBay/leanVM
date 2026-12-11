@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.23.0](https://github.com/leanEthereum/leanVM/compare/bindings-v0.22.0...bindings-v0.23.0) (2026-12-11)
+
+
+### Features
+
+* **bindings:** release memory after each aggregation, add warm_memory ([#1069](https://github.com/leanEthereum/leanVM/issues/1069)) ([1224eea](https://github.com/leanEthereum/leanVM/commit/1224eea387755ef5903fac5a47a16f6259813715))
+* **formal,bindings:** prove the leanSPHINCS verifier's x86-64 and AArch64 machine code and link it into the Linux bindings ([#946](https://github.com/leanEthereum/leanVM/issues/946)) ([f41369f](https://github.com/leanEthereum/leanVM/commit/f41369fe80181107bb76306d76f0ed43abc364c1))
+* **formal:** the schemes' API on bytes ([#1037](https://github.com/leanEthereum/leanVM/issues/1037)) ([471cdc5](https://github.com/leanEthereum/leanVM/commit/471cdc5c34bc4b9e51cec6bb7d8bec143f910af8))
+* **formal:** the statement on Lean core alone ([#1048](https://github.com/leanEthereum/leanVM/issues/1048)) ([abddb87](https://github.com/leanEthereum/leanVM/commit/abddb8746fca281c0e8b1a010bd9d46ca62e1908))
+* **python:** publish Windows ARM64 wheels ([#1067](https://github.com/leanEthereum/leanVM/issues/1067)) ([4469cd4](https://github.com/leanEthereum/leanVM/commit/4469cd4f8c263577bcb69977da9f9a2756101ab3))
+
+
+### Bug Fixes
+
+* **bindings:** release memory 12 seconds after the last aggregation ([c2212e5](https://github.com/leanEthereum/leanVM/commit/c2212e53beb1cfdc6c42cf9e6e67ff2a7132ec49))
+* **bindings:** write native output pointers without making references ([#1039](https://github.com/leanEthereum/leanVM/issues/1039)) ([90b6036](https://github.com/leanEthereum/leanVM/commit/90b60368c9099a9ed9cf7e02893d3b5b6a087097))
+
+
+### Performance Improvements
+
+* **experimental:** the NEON skip_row interleaves no lanes and adds its terms with xor3_u64 ([#1025](https://github.com/leanEthereum/leanVM/issues/1025)) ([f182361](https://github.com/leanEthereum/leanVM/commit/f18236100a90cc7f1ddfb4cd31185893b75c7fcb))
+
 ## [0.22.0](https://github.com/leanEthereum/leanVM/compare/bindings-v0.21.0...bindings-v0.22.0) (2026-12-06)
 
 
