@@ -16,6 +16,8 @@ use verifier::{E, K, QUERY_GRINDING_BITS};
 
 use crate::Committed;
 
+pub(crate) mod terms;
+
 /// A field whose elements the prover draws uniformly, `K` for the coins of `commit` and `E` for those of `open`.
 pub(crate) trait Uniform: Copy + Add<Output = Self> {
     fn uniform(rng: &mut impl CryptoRng) -> Self;
@@ -252,12 +254,22 @@ fn fold_lanes(committed: &Committed, eqs: &[F192]) -> Vec<F192> {
 }
 
 /// The lanes that the rounds of a level fold, and what their weight needs.
-enum Lanes<'a> {
+pub(crate) enum Lanes<'a> {
     /// Level 0: the committed words, the three points, and each lane's value at the main coordinates of each point.
     First {
         committed: &'a Committed,
         points: [Vec<F192>; 3],
         lane_values: [&'a [F192]; 3],
+    },
+    /// Level 0 of a weighted opening: the committed words and the dense weight on them.
+    Weighted {
+        committed: &'a Committed,
+        weight: &'a [F192],
+    },
+    /// Level 0 of a weighted opening whose weight is a sum of window terms.
+    Terms {
+        committed: &'a Committed,
+        prepared: &'a terms::Prepared,
     },
     /// Level `i >= 1`: the cells of its lanes and the weight on the cells of its message.
     Next {
@@ -316,6 +328,8 @@ fn sumcheck_rounds(ps: &mut ProverState, level: &Level, lanes: Lanes) -> Folded 
                     .collect(),
             }
         }
+        Lanes::Weighted { committed, weight } => weighted_rounds(ps, committed, weight),
+        Lanes::Terms { committed, prepared } => terms::term_rounds(ps, committed, prepared),
         Lanes::Next { i, lanes, weight } => {
             let (main, seeds) = (1 << (level.main_vars + fold), level.seed_len() << fold);
             let masks = &lanes[main + seeds..][..level.mask_len << fold];
@@ -330,6 +344,36 @@ fn sumcheck_rounds(ps: &mut ProverState, level: &Level, lanes: Lanes) -> Folded 
                 weight: dense.w,
             }
         }
+    }
+}
+
+/// Level 0's rounds on the dense weight `epsilon weight + epsilon^2 eq(ood_0, .) + epsilon^3 eq(ood_1, .)` on the
+/// words, as a later level's: a dense weight need not split at the lane bits.
+fn weighted_rounds(ps: &mut ProverState, committed: &Committed, weight: &[F192]) -> Folded {
+    let level = &committed.levels[0];
+    let (lanes, seed_mask) = (1 << level.fold, &committed.seed_mask);
+    let (mask_weights, epsilon) = mask_sum(ps, level, &seed_mask[level.seed_len() * lanes..]);
+    let scales = powers(epsilon, 4);
+    let n = level.main_vars + level.fold;
+    let lo = n / 2;
+    let eqs = ood_points(n as u8, &committed.commitment.root).map(|ood_point| {
+        let ood_point: Vec<F192> = ood_point.into_iter().map(F192::from).collect();
+        (eq_table(&ood_point[..lo]), eq_table(&ood_point[lo..]))
+    });
+    let mut w = parallel::map_collect(weight.len(), |i| {
+        let ood = |(low, high): &(Vec<F192>, Vec<F192>)| low[i % low.len()] * high[i >> lo];
+        scales[1] * weight[i] + scales[2] * ood(&eqs[0]) + scales[3] * ood(&eqs[1])
+    });
+    w.extend(repeat_n(F192::ZERO, level.seed_len() * lanes).chain(mask_weights));
+    let words = committed.words.iter().chain(seed_mask);
+    let mut dense = Dense {
+        f: words.map(|&word| F192::from(word)).collect(),
+        w,
+    };
+    fold_rounds(ps, &mut dense, 0, level.fold);
+    Folded {
+        lane: dense.f,
+        weight: dense.w,
     }
 }
 
@@ -407,7 +451,7 @@ fn base_case(ps: &mut ProverState, level: &Level, folded: Folded, oracle: &Oracl
 }
 
 /// The levels from `lanes` at `first_oracle`: the rounds, then the code switch, or the base case at the last level.
-fn whir_levels(
+pub(crate) fn whir_levels(
     ps: &mut ProverState,
     levels: &[Level],
     mut lanes: Lanes,
