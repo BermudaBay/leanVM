@@ -12,6 +12,7 @@ use primitives::multilinear::eq_table;
 use primitives::transcript::ProverState;
 use rand::CryptoRng;
 use verifier::{Digest, E, keccak_hash};
+pub use whir::terms::{Prepared, Term};
 use whir::{Main, Oracle, seed_mask_cells};
 
 /// The committed words and the prover's state for [`open`].
@@ -155,4 +156,26 @@ pub fn open_weighted_at_rate(
     let mut ps = ProverState::new(seed.words(), [0; 4]);
     whir::open(&mut ps, &committed, &Main::Weight(&weight), rng);
     (value, ps.into_proof())
+}
+
+/// The value on the committed words of the weight `terms` sum to, and what [`open_terms_at_rate`] opens.
+#[doc(hidden)]
+pub fn prepare_terms(committed: &Committed, terms: Vec<Term>) -> (E, Prepared) {
+    let prepared = whir::terms::prepare(committed, terms);
+    (E::from(prepared.value), prepared)
+}
+
+/// [`open_weighted_at_rate`] on the weight `prepared`'s terms sum to, with the same proof, without its dense weight.
+#[doc(hidden)]
+pub fn open_terms_at_rate(
+    committed: Committed,
+    prepared: &Prepared,
+    binding: [u8; 32],
+    rng: &mut impl CryptoRng,
+) -> Vec<u8> {
+    let n = committed.words.len().trailing_zeros() as usize;
+    let seed = weighted_seed(&committed.commitment, n, binding, E::from(prepared.value));
+    let mut ps = ProverState::new(seed.words(), [0; 4]);
+    whir::open(&mut ps, &committed, &Main::Terms(prepared), rng);
+    ps.into_proof()
 }

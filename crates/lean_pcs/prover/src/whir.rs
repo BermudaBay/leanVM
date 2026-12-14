@@ -20,6 +20,8 @@ use verifier::{E, K, QUERY_GRINDING_BITS};
 
 use crate::Committed;
 
+pub(crate) mod terms;
+
 /// A field whose elements the prover draws uniformly, for the seed, mask and pad cells.
 pub(crate) trait Uniform: Copy + Add<Output = Self> {
     fn uniform(rng: &mut impl CryptoRng) -> Self;
@@ -275,6 +277,8 @@ pub(crate) enum Main<'a> {
     Point(&'a [F192], &'a [F192]),
     /// A dense weight, entry `i` on word `i`.
     Weight(&'a [F192]),
+    /// A weight of window terms.
+    Terms(&'a terms::Prepared),
 }
 
 /// Folds level 0 from the caller's claim and the commitment's two evaluations (steps 1 to 3).
@@ -282,6 +286,7 @@ fn first_rounds(ps: &mut ProverState, committed: &Committed, main: &Main) -> Fol
     match *main {
         Main::Point(point, lane_values) => point_rounds(ps, committed, point, lane_values),
         Main::Weight(weight) => weighted_rounds(ps, committed, weight),
+        Main::Terms(prepared) => terms::term_rounds(ps, committed, prepared),
     }
 }
 
