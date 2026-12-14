@@ -691,6 +691,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean_vm_zk"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "lean_pcs_verifier",
+ "verifier",
+]
+
+[[package]]
 name = "lean_vrf"
 version = "0.1.0"
 dependencies = [
