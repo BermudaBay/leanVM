@@ -698,8 +698,13 @@ name = "lean_vm_zk"
 version = "0.1.0"
 dependencies = [
  "getrandom",
+ "isa",
  "lean_pcs_verifier",
+ "lean_vm_core",
+ "lean_vm_zk",
+ "primitives",
  "verifier",
+ "zkdsl_compiler",
 ]
 
 [[package]]
