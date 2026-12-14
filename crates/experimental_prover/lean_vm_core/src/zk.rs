@@ -3,7 +3,7 @@
 //! stack with mask words, a leanPCS commitment of the keys, the record's outer proof and the two weighted openings.
 
 use isa::{Program, Stats};
-use lean_pcs_prover::{Committed, commit_at_rate, open_weighted_at_rate};
+use lean_pcs_prover::{Committed, Term, commit_at_rate, open_terms_at_rate, open_weighted_at_rate, prepare_terms};
 use lean_pcs_verifier::ood_points;
 use leanvm_zk::{
     MASK_WORDS, ZkRandomness, key_stack, key_word_weights, masks_full_rank, prover_record, zk_fiat_shamir_iv, zk_stack,
@@ -21,7 +21,7 @@ use crate::cpu::{
 use crate::pcs;
 use crate::transcript::ProverState;
 /// leanPCS's word type.
-use stable_primitives::field::F64 as PcsWord;
+use stable_primitives::field::{F64 as PcsWord, F192 as PcsScalar};
 
 /// Attempts before [`prove_zk`] gives up on challenges that fail a hiding check (`doc/zk-mode-192.md` section 4.1).
 pub const MAX_ZK_ATTEMPTS: usize = 8;
@@ -233,7 +233,7 @@ fn attempt(
     for (j, &m) in stack_mask.iter().enumerate() {
         words[mask_at as usize + j] = PcsWord(m);
     }
-    let stack = crate::stage!("Commit", || commit_at_rate(words.clone(), log_inv_rate, &mut Rng(rng)));
+    let stack = crate::stage!("Commit", || commit_at_rate(words, log_inv_rate, &mut Rng(rng)));
     send_commitment(&mut ps, &stack);
     let keys = commit_at_rate(
         vector.words(key_log, key_mask_at, &key_mask),
@@ -253,16 +253,40 @@ fn attempt(
     ps.set_keys(&pads);
     ps.set_hiding(true);
     let (slots, ring, _) = prove_reductions(&mut ps, program, w);
-    let mut mask_eq = Vec::new();
-    let (weight, last) = ::pcs::zk::zk_weight(&mut ps, zk_log, &slots, &ring, |ps| {
-        mask_eq = eq_table(&ps.sample_vec(4));
-        let mu = (mask_eq.iter().zip(&stack_mask)).fold(F192::ZERO, |acc, (&e, &m)| acc + e.mul_base(F64(m)));
-        ps.add_scalar(mu);
-        ps.set_hiding(false);
-        (mask_at as usize, mask_eq.clone())
+    // The stack weight (section 2.5): the ring switch's map, the mask's point and value, then one batching challenge
+    // whose powers go to the ring claims, the point claims and the mask, in that order.
+    let phi = ::pcs::zk::ring_map(&mut ps);
+    let mask_point = ps.sample_vec(4);
+    let mask_eq = eq_table(&mask_point);
+    let mu = (mask_eq.iter().zip(&stack_mask)).fold(F192::ZERO, |acc, (&e, &m)| acc + e.mul_base(F64(m)));
+    ps.add_scalar(mu);
+    ps.set_hiding(false);
+    let lambdas = primitives::field::powers(ps.sample(), ring.claims.len() + slots.len() + 1);
+    let last = lambdas[lambdas.len() - 1];
+    let lift = |x: &F192| PcsScalar::from(to_scalar(x));
+    let lift_all = |xs: &[F192]| xs.iter().map(lift).collect::<Vec<_>>();
+    let rings = (ring.claims.iter().zip(&lambdas)).map(|(claim, &lambda)| Term::Ring {
+        offset: ring.offset,
+        point: lift_all(&claim.suffix_point),
+        phi: Box::new(phi.map(|w| lift(&(lambda * w)))),
     });
-    let target = dot_base(&weight, &words);
-    ps.add_scalar(target);
+    let points = (slots.iter().zip(&lambdas[ring.claims.len()..])).map(|(slot, lambda)| {
+        let pcs::StackClaim::Point { offset, low_point, .. } = slot;
+        Term::Window {
+            offset: *offset,
+            point: lift_all(low_point),
+            scale: lift(lambda),
+        }
+    });
+    let mask_term = Term::Window {
+        offset: mask_at as usize,
+        point: lift_all(&mask_point),
+        scale: lift(&last),
+    };
+    let (target, prepared) = crate::stage!("PCS terms", || {
+        prepare_terms(&stack, rings.chain(points).chain([mask_term]).collect())
+    });
+    ps.add_scalar(from_scalar(target));
     let claim_mask: Vec<E> = mask_eq.iter().map(|&e| to_scalar(&(last * e))).collect();
     if !masks_full_rank(&[stack_ood[0].clone(), stack_ood[1].clone(), claim_mask]) {
         return Ok(None);
@@ -313,27 +337,13 @@ fn attempt(
     key_weight.resize(1 << key_log, E::ZERO);
 
     let mut proof = ps.into_proof();
-    let weight: Vec<E> = parallel::map_collect(weight.len(), |i| to_scalar(&weight[i]));
-    let (value, stack_proof) = crate::stage!("PCS open", || {
-        open_weighted_at_rate(stack, &weight, stack_binding, &mut Rng(rng))
+    let stack_proof = crate::stage!("PCS open", || {
+        open_terms_at_rate(stack, &prepared, stack_binding, &mut Rng(rng))
     });
-    assert_eq!(value, to_scalar(&target), "the opening's value is the target sent");
     let (_, key_proof) = open_weighted_at_rate(keys, &key_weight, key_binding, &mut Rng(rng));
     let lengths = [stack_proof.len(), key_proof.len()].map(|n| (n as u64).to_le_bytes());
     proof.extend(stack_proof.iter().chain(&key_proof).chain(lengths.as_flattened()));
     Ok(Some((proof, stats)))
-}
-
-/// `<weight, words>`, with the pool.
-fn dot_base(weight: &[F192], words: &[PcsWord]) -> F192 {
-    const CHUNK: usize = 1 << 14;
-    let range = |c: usize| c * CHUNK..((c + 1) * CHUNK).min(words.len());
-    parallel::map_reduce(
-        words.len().div_ceil(CHUNK),
-        || F192::ZERO,
-        |c| (weight[range(c)].iter().zip(&words[range(c)])).fold(F192::ZERO, |acc, (&w, x)| acc + w.mul_base(F64(x.0))),
-        |a, b| a + b,
-    )
 }
 
 /// A challenge's bytes, which bind an opening's transcript to the walk's (`leanvm_zk`'s `binding`).
