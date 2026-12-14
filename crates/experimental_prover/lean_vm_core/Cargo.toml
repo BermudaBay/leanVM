@@ -15,6 +15,17 @@ pcs = { package = "experimental_pcs", path = "../pcs" }
 keccak_gkr = { package = "experimental_keccak_gkr", path = "../keccak_gkr" }
 verifier.workspace = true
 tracing.workspace = true
+lean_pcs_prover = { path = "../../lean_pcs/prover", optional = true }
+lean_pcs_verifier = { path = "../../lean_pcs/verifier", optional = true }
+leanvm_zk = { path = "../../zk", optional = true }
+rand = { workspace = true, optional = true }
+stable_primitives = { path = "../../stable_prover/primitives", optional = true }
+
+[features]
+# The zk prover (`zk::prove_zk`, `doc/zk-mode-192.md`); off in the CPU tiers and the bindings.
+zk = ["dep:lean_pcs_prover", "dep:lean_pcs_verifier", "dep:leanvm_zk", "dep:rand", "dep:stable_primitives"]
+# Test hooks of the zk prover, never in a release.
+zk-test-hooks = ["zk"]
 
 [dev-dependencies]
 primitives = { package = "experimental_primitives", path = "../primitives", features = ["test-util"] }

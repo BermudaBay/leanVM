@@ -28,6 +28,8 @@ mod prover;
 pub mod tables;
 pub mod transcript;
 mod witness;
+#[cfg(feature = "zk")]
+pub mod zk;
 
 pub use prover::ExperimentalProver;
 

@@ -30,3 +30,7 @@ pcs = { package = "experimental_pcs_armaes", path = "../experimental_pcs" }
 keccak_gkr = { package = "experimental_keccak_gkr_armaes", path = "../experimental_keccak_gkr" }
 verifier = { path = "../../../verifier" }
 tracing = "0.1.26"
+
+[features]
+zk = []
+zk-test-hooks = []

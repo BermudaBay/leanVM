@@ -339,7 +339,11 @@ dependencies = [
  "experimental_pcs",
  "experimental_primitives",
  "isa",
+ "lean_pcs_prover",
+ "lean_pcs_verifier",
+ "leanvm_zk",
  "rand",
+ "stable_primitives",
  "tracing",
  "verifier",
 ]
