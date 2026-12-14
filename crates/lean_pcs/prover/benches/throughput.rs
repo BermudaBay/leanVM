@@ -1,29 +1,28 @@
-//! PCS throughput: commits a random witness of `2^PCS_LOG_N` `K` words at inverse rate `2^PCS_LOG_INV_RATE`, with its
-//! OOD sample, opens it, times each phase, and reports GiB/s over the committed data. The passes follow
-//! [`bench_harness::Plan::from_env`] (`BENCH_REPEAT`, `BENCH_COOLDOWN`).
+//! leanPCS throughput: commits a random witness of `2^PCS_LOG_N` `K` words at inverse rate `2^PCS_LOG_INV_RATE`, with
+//! its two OOD answers, opens it at one point, times each phase and the native check of the proof, and reports GiB/s
+//! over the committed data and the bytes of the last proof. The passes follow [`bench_harness::Plan::from_env`]
+//! (`BENCH_REPEAT`, `BENCH_COOLDOWN`).
 //!
 //! ```text
 //! PCS_LOG_N          number of variables = log2(witness length)   [default 22]
 //! PCS_LOG_INV_RATE   log2 of the inverse RS rate (rate = 1/2^r)    [default: MIN_LOG_INV_RATE]
-//! PCS_POINT_CLAIMS   point claims, each on its own quarter of the witness after the first [default 1]
-//! PCS_RING_CLAIMS    ring-switched claims on the witness's first half [default 0]
 //! BENCH_TRACING      print the final pass's trace tree (`RUST_LOG` adjusts it)
 //!
-//! PCS_LOG_N=24 PCS_LOG_INV_RATE=1 BENCH_REPEAT=5 cargo bench -p stable_pcs --bench throughput
+//! PCS_LOG_N=24 PCS_LOG_INV_RATE=1 BENCH_REPEAT=5 cargo bench -p lean_pcs_prover --bench throughput
 //! ```
 //!
 //! The codeword is `2^PCS_LOG_INV_RATE` times the witness, so a large `PCS_LOG_N` needs much memory.
 
-extern crate stable_pcs as pcs;
 use std::hint::black_box;
 use std::time::Instant;
 
 use bench_harness::{Plan, Timing, env_usize};
 use isa::pretty_integer;
-use pcs::{RingSwitchOpen, StackClaim, commit, open};
-use primitives::field::F64;
+use lean_pcs_prover::{commit_at_rate, open};
+use lean_pcs_verifier::{verify_at_rate, zk_levels};
+use primitives::field::{F64, F192};
 use rand::{Rng, SeedableRng, rngs::StdRng};
-use verifier::MIN_LOG_INV_RATE;
+use verifier::{E, MIN_LOG_INV_RATE};
 
 #[global_allocator]
 static ALLOCATOR: allocator::Jemalloc = allocator::Jemalloc;
@@ -33,7 +32,7 @@ fn main() {
 
     let log_n = env_usize("PCS_LOG_N", 22);
     let log_inv_rate = env_usize("PCS_LOG_INV_RATE", MIN_LOG_INV_RATE);
-    verifier::derive_config(log_n, log_inv_rate).expect("WHIR config feasible (try a larger PCS_LOG_N, e.g. >= 16)");
+    zk_levels(log_n, log_inv_rate).expect("WHIR config feasible (try a larger PCS_LOG_N, e.g. >= 16)");
     let plan = Plan::from_env();
     let trace_span = tracing::info_span!("PCS throughput", log_n, log_inv_rate).entered();
 
@@ -41,41 +40,30 @@ fn main() {
     let mut rng = StdRng::seed_from_u64(0x0192_0000 ^ log_n as u64);
     let n = 1usize << log_n;
     let witness: Vec<F64> = (0..n).map(|_| rng.random()).collect();
-    // One point claim over the whole witness, then smaller ones on its quarters, and ring claims on its first half.
-    let mut claims = vec![StackClaim {
-        offset: 0,
-        low_point: (0..log_n).map(|_| rng.random()).collect(),
-    }];
-    for c in 1..env_usize("PCS_POINT_CLAIMS", 1) {
-        claims.push(StackClaim {
-            offset: (c % 4) << (log_n - 2),
-            low_point: (0..log_n - 2).map(|_| rng.random()).collect(),
-        });
-    }
-    let ring = RingSwitchOpen {
-        offset: 0,
-        points: (0..env_usize("PCS_RING_CLAIMS", 0))
-            .map(|_| (0..log_n - 1).map(|_| rng.random()).collect())
-            .collect(),
-    };
+    // One point claim over the whole witness.
+    let point: Vec<E> = (0..log_n).map(|_| E::from(rng.random::<F192>())).collect();
 
-    let (mut commit_t, mut open_t) = (Timing::default(), Timing::default());
+    let (mut commit_t, mut open_t, mut verify_t) = (Timing::default(), Timing::default(), Timing::default());
+    let mut proof_bytes = 0;
     plan.warm_then_measure(|last| {
         let _quiet = (!last).then(bench_harness::suppress_tracing);
 
-        let mut ps = primitives::transcript::ProverState::from_label(b"pcs-throughput");
+        let words = witness.clone();
         let t = Instant::now();
-        let committed = tracing::info_span!("Commit").in_scope(|| commit(&mut ps, &witness, log_n, log_inv_rate));
+        let committed = commit_at_rate(words, log_inv_rate, &mut rng);
         commit_t.push(t.elapsed().as_secs_f64());
 
-        let stack = witness.clone();
         let t = Instant::now();
-        tracing::info_span!("PCS open").in_scope(|| open(&mut ps, committed, stack, &claims, &ring));
+        let (claim, proof) = tracing::info_span!("PCS open").in_scope(|| open(committed, &point, &mut rng));
         open_t.push(t.elapsed().as_secs_f64());
-        black_box(ps.into_proof());
+
+        let t = Instant::now();
+        verify_at_rate(&claim, log_inv_rate, &proof).expect("the proof passes");
+        verify_t.push(t.elapsed().as_secs_f64());
+        proof_bytes = black_box(proof).len();
     });
     // The warmup pass also pushed a sample; drop it.
-    let [commit_t, open_t] = [commit_t, open_t].map(|t| {
+    let [commit_t, open_t, verify_t] = [commit_t, open_t, verify_t].map(|t| {
         let mut kept = Timing::default();
         for &s in &t.samples()[1..] {
             kept.push(s);
@@ -94,7 +82,7 @@ fn main() {
     drop(trace_span);
 
     println!(
-        "\nPCS throughput: 2^{log_n} variables, rate 1/2^{log_inv_rate}, mean of {}",
+        "\nleanPCS throughput: 2^{log_n} variables, rate 1/2^{log_inv_rate}, mean of {}",
         pretty_integer(plan.repeat)
     );
     println!(
@@ -121,5 +109,14 @@ fn main() {
         "  commit + open                   : {:>8.1} ms   ({:>6.2} GiB/s)",
         (commit_s + open_s) * 1e3,
         gibps(commit_s + open_s),
+    );
+    println!(
+        "  verify                          : {:>8.3} ms{}",
+        verify_t.mean() * 1e3,
+        verify_t.spread()
+    );
+    println!(
+        "  proof size                      : {:>8} B",
+        pretty_integer(proof_bytes)
     );
 }
