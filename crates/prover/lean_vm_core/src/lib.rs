@@ -26,6 +26,8 @@ pub mod pcs;
 mod prover;
 pub mod tables;
 mod witness;
+#[cfg(feature = "zk")]
+pub mod zk;
 
 pub use prover::BaseProver;
 
