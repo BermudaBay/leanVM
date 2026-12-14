@@ -93,6 +93,10 @@ pub fn init() {
     INIT.call_once(|| for_each(num_threads(), |_| {}));
 }
 
+/// wasm has no `std::thread::spawn`: the embedder sets the spawner (e.g. onto Web Workers) before the pool starts.
+#[cfg(target_family = "wasm")]
+pub static SPAWN: OnceLock<fn(Box<dyn FnOnce() + Send>)> = OnceLock::new();
+
 fn pool() -> &'static Pool {
     static POOL: OnceLock<&'static Pool> = OnceLock::new();
     POOL.get_or_init(|| {
@@ -112,6 +116,9 @@ fn pool() -> &'static Pool {
         }));
         // The dispatcher is worker 0.
         for id in 1..num_threads() {
+            #[cfg(target_family = "wasm")]
+            SPAWN.get().expect("parallel::SPAWN is unset")(Box::new(move || worker_main(pool, id)));
+            #[cfg(not(target_family = "wasm"))]
             std::thread::Builder::new()
                 .name(format!("parallel-{id}"))
                 .spawn(move || worker_main(pool, id))
