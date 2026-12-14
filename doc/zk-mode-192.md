@@ -132,6 +132,15 @@ fold of the weight's table. The zk mode adds a hidden entry point, `open_weighte
 dense weight table on the prover side and the weight's evaluator on the verifier side, `Fn(&[E]) -> E`, as plain
 leanVM's `evaluate_basis` does. The public claim format is unchanged.
 
+**The stack's weight as terms.** `W` is a sum of window terms: each point claim is `lambda^i eq(point, .)` on its aligned
+window, each ring claim `Phi(eq(point, .))` on `q_keccak`'s, the mask claim `lambda^J eq(p, .)` on the mask words. A word
+`i` is cell `i >> k` of lane `i mod 2^k` at level 0, so a window term splits into products `L(lane) M(cell)`: one for an
+`eq` window, 192 for a ring window (`Phi(a b) = sum_j bit_j(b) Phi(a y_j)`, `Phi` being `F_2`-linear). Level 0's fold
+rounds are a sumcheck over the lanes of `sum_lane sum_cell W f`, so the prover (`open_terms_at_rate`) runs them on each
+lane's values `sum_cell M(cell) f(cell, lane)`, as #1179's point opening does, and never holds `W` densely. The round
+polynomials are those of the same sum, so the proof is the dense path's byte for byte (`terms_open_as_their_dense_weight`):
+the verifier, the transcript and the HVZK argument are unchanged, and no new lemma is needed.
+
 ### 2.6 The auxiliary values and the outer proof
 
 After the opening's claim, the walk records the bus's bytecode check. The prover then sends each auxiliary value
@@ -257,11 +266,13 @@ Measured on this branch (the `chain` fixture at 131,072 steps, `log_mem` 22, `st
 | verifier `E` multiplications | 84,897 | 145,878 | 1.72 |
 | native verify | 5.9 ms | 10.3 ms | 1.7-1.9 |
 | proof bytes (walk, stack, keys) | 197,936 | 282,080 (68,872, 147,000, 66,192) | 1.43 |
-| prove | 9.3 s | 19.3 s | 2.1 |
+| prove (experimental prover) | 6.8 s | 11.3 s | 1.7 |
+| prover peak RSS | 9.7 GB | 31.0 GB | 3.2 |
 
 The 16,384-step fixture gives the same ratios. The record has 2,291 hidden scalars, 536 auxiliary values and 578
-rows. Most of the zk prover's extra time is leanPCS's: its commitment encodes every lane, and its weighted opening
-folds the dense weight over the whole stack, where the plain PCS folds a structured one.
+rows. Most of the zk prover's extra time is leanPCS's: its commitment encodes every lane of the whole `2^27`-word stack at
+rate 1/16 (4.1 s; the plain PCS encodes only the lanes that hold data), and its code switches take 2.5 s. With the dense weight the zk prover took 20.9 s and 41.5 GB
+(level 0 3.5 s, the weight's tables and copies about 5 s).
 
 ## References
 
