@@ -29,7 +29,12 @@ pub(crate) use trace::{Drow, Jrow, Krow, Srow, Trace, Xrow};
 /// Announce the prover's sizes (`log_mem`, every table's row count, the PCS rate) in the proof, from which the
 /// verifier rebuilds the layout. The statement, the program and the public input, is not announced: it seeds the
 /// transcript.
-fn announce_public(ps: &mut ProverState, log_mem: usize, rows: [usize; tables::N_TABLES], log_inv_rate: usize) {
+pub(crate) fn announce_public(
+    ps: &mut ProverState,
+    log_mem: usize,
+    rows: [usize; tables::N_TABLES],
+    log_inv_rate: usize,
+) {
     ps.add_scalar(F192::new(log_mem as u64, 0, 0));
     for n in rows {
         ps.add_scalar(F192::new(n as u64, 0, 0));
@@ -52,6 +57,8 @@ pub enum ProveError {
     /// The committed witness is `2^log_committed` words, outside the
     /// `2^MIN_STACKED_LOG..=2^MAX_STACKED_LOG` every verifier accepts
     WitnessOutOfRange { log_committed: usize },
+    /// Every zk-mode attempt's challenges failed a hiding check ([`crate::zk::MAX_ZK_ATTEMPTS`]).
+    ZkChallengesRejected,
 }
 
 impl std::fmt::Display for ProveError {
@@ -72,6 +79,7 @@ impl std::fmt::Display for ProveError {
                 pcs::MIN_STACKED_LOG,
                 pcs::MAX_STACKED_LOG
             ),
+            Self::ZkChallengesRejected => write!(f, "every zk-mode attempt failed a hiding check"),
         }
     }
 }
@@ -132,6 +140,22 @@ fn prove_execution(
     public_input: [F192; 2],
     log_inv_rate: usize,
 ) -> Result<(Vec<u8>, Stats), ProveError> {
+    let (w, stats, log_mem) = witness_of(program, exec)?;
+    // The statement, the program's IV and the public input, seeds the transcript; the sizes and the commitment come
+    // before any challenge.
+    let mut ps = ProverState::new(
+        verifier::Digest(program.bytecode().fiat_shamir_iv()).words(),
+        verifier::Digest(public_input_bytes(&public_input)).words(),
+    );
+    announce_public(&mut ps, log_mem, w.layout.rows, log_inv_rate);
+    let committed = crate::stage!("Commit", || pcs::commit(&mut ps, &w.q, w.layout.shape.mu, log_inv_rate));
+    let (slots, ring, q) = prove_reductions(&mut ps, program, w);
+    crate::stage!("PCS open", || pcs::open(&mut ps, committed, q, &slots, &ring));
+    Ok((ps.into_proof(), stats))
+}
+
+/// The run's committed witness, its stats and its memory's log size, or why it cannot be proved.
+pub(crate) fn witness_of(program: &Program, exec: Execution) -> Result<(Witness, Stats, usize), ProveError> {
     // A value read before anything wrote it is the prover's to choose: the proof would be of a weaker statement than
     // the program's.
     if !exec.unconstrained_reads.is_empty() {
@@ -155,28 +179,27 @@ fn prove_execution(
         total_committed: layout.committed_size(),
         memory_used: exec.mem_used,
     };
-    let mut w = crate::stage!("Build witness", || build(program, &exec, layout));
-    drop(exec);
+    let w = crate::stage!("Build witness", || build(program, &exec, layout));
+    Ok((w, stats, log_mem))
+}
 
-    // The statement, the program's IV and the public input, seeds the transcript; the sizes and the commitment come
-    // before any challenge.
-    let mut ps = ProverState::new(
-        verifier::Digest(program.bytecode().fiat_shamir_iv()).words(),
-        verifier::Digest(public_input_bytes(&public_input)).words(),
-    );
-    announce_public(&mut ps, log_mem, w.layout.rows, log_inv_rate);
-    let committed = crate::stage!("Commit", || pcs::commit(&mut ps, &w.q, w.layout.shape.mu, log_inv_rate));
-
+/// In transcript order after the commitment: the bus, the table sumcheck, the public input's binding and the Keccak
+/// reduction. Returns the claims the opening discharges and the stack.
+pub(crate) fn prove_reductions(
+    ps: &mut ProverState,
+    program: &Program,
+    mut w: Witness,
+) -> (Vec<pcs::StackClaim>, pcs::RingSwitchOpen, Vec<F64>) {
     let (bus, table_claims) = {
         let l = &w.layout;
         let cols = w.columns();
         let bus = crate::stage!("Prove bus", || {
-            leaf::prove_balance([&l.push, &l.pull, &l.count], &cols, program.stacked_bytecode(), &mut ps)
+            leaf::prove_balance([&l.push, &l.pull, &l.count], &cols, program.stacked_bytecode(), ps)
         });
         let table_claims = crate::stage!("Prove constraints", || {
             let verifier_tables = verifier::layout::tables();
             let xi = ps.sample();
-            constraints::prove(&airs(&l.taus, &bus, &cols, &verifier_tables, xi), &bus.point, &mut ps)
+            constraints::prove(&airs(&l.taus, &bus, &cols, &verifier_tables, xi), &bus.point, ps)
         });
         (bus, table_claims)
     };
@@ -185,18 +208,15 @@ fn prove_execution(
     // The public input's binding (§sec:e2e-pi) sends nothing: its claims are lines in `r_pi` the verifier evaluates
     // itself.
     let r_pi = ps.sample();
-    let output = crate::keccak::claims(&mut ps, &table_claims[verifier::layout::OP_KECCAK].chi);
+    let output = crate::keccak::claims(ps, &table_claims[verifier::layout::OP_KECCAK].chi);
     let slots = finish_claims(&w.layout, bus.claims, &table_claims, r_pi);
 
     // The Keccak reduction ends on a ring-switched claim on `q_keccak`, which joins the one opening.
     let (offset, n_vars) = w.layout.window(QKECCAK);
     let opening = crate::stage!("Keccak reduction", || {
-        w.keccak_reduction
-            .prove(&mut ps, &w.q[offset..][..1 << n_vars], &output)
+        w.keccak_reduction.prove(ps, &w.q[offset..][..1 << n_vars], &output)
     });
-    let ring = opening.into_pcs_claims(offset);
-    crate::stage!("PCS open", || pcs::open(&mut ps, committed, w.q, &slots, &ring));
-    Ok((ps.into_proof(), stats))
+    (slots, opening.into_pcs_claims(offset), w.q)
 }
 
 /// Everything the PCS has to open, in the order that feeds the batch's weights:

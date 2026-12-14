@@ -131,6 +131,54 @@ pub fn open(
     whir::open(ps, &config, LaneRounds::new(stack, terms, a), prover_data);
 }
 
+/// A zk-mode opening's batched weight, dense over the `2^log_n` words (`doc/zk-mode-192.md` section 2.5): the ring
+/// switch's map sampled as [`open`] samples it, then `extra` (the caller's own claim: its weight's first word and
+/// values), then one
+/// batching challenge whose powers go to the ring claims, the point claims and `extra`, in that order. Returns the
+/// weight and the powers' last, `extra`'s.
+pub fn zk_weight(
+    ps: &mut ProverState,
+    log_n: usize,
+    point_claims: &[StackClaim],
+    ring: &RingSwitchOpen,
+    before_lambda: impl FnOnce(&mut ProverState) -> (usize, Vec<F192>),
+) -> (Vec<F192>, F192) {
+    const CHUNK: usize = 1 << 12;
+    let phi = ring_switch::coordinate_weights(&std::array::from_fn(|_| ps.sample()));
+    let (extra_at, extra) = before_lambda(ps);
+    let lambdas = powers(ps.sample(), ring.points.len() + point_claims.len() + 1);
+    let mut dense = parallel::filled(1 << log_n, F192::ZERO);
+    let add = |dense: &mut [F192], eq: &[F192], weigh: &(dyn Fn(F192) -> F192 + Sync)| {
+        parallel::chunks_mut(&mut dense[..eq.len()], CHUNK, |c, slot| {
+            for (d, &e) in slot.iter_mut().zip(&eq[c * CHUNK..]) {
+                *d += weigh(e);
+            }
+        });
+    };
+    for (point, &lambda) in ring.points.iter().zip(&lambdas) {
+        let weight = RingWeight {
+            phi: phi.map(|w| lambda * w),
+            point: point.clone(),
+        };
+        let eq = primitives::multilinear::eq_table(point);
+        add(&mut dense[ring.offset..], &eq[..1 << ring.qkeccak_vars()], &|e| {
+            weight.apply(e)
+        });
+    }
+    for (StackClaim { offset, low_point }, &lambda) in point_claims.iter().zip(&lambdas[ring.points.len()..]) {
+        add(
+            &mut dense[*offset..],
+            &primitives::multilinear::eq_table(low_point),
+            &|e| lambda * e,
+        );
+    }
+    let last = lambdas[lambdas.len() - 1];
+    for (d, &e) in dense[extra_at..].iter_mut().zip(&extra) {
+        *d += last * e;
+    }
+    (dense, last)
+}
+
 #[cfg(test)]
 mod tests {
     use super::basis::LOW_VARS;
