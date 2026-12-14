@@ -339,7 +339,11 @@ dependencies = [
  "experimental_pcs",
  "experimental_primitives",
  "isa",
+ "lean_pcs_prover",
+ "lean_pcs_verifier",
+ "leanvm_zk",
  "rand",
+ "stable_primitives",
  "tracing",
  "verifier",
 ]
@@ -878,8 +882,12 @@ dependencies = [
 name = "leanvm_zk"
 version = "0.1.0"
 dependencies = [
+ "experimental_lean_vm_core",
+ "experimental_primitives",
+ "isa",
  "lean_pcs_verifier",
  "verifier",
+ "zkdsl_compiler",
 ]
 
 [[package]]
