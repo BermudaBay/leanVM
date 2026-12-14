@@ -15,7 +15,7 @@ mod whir_lanes;
 const _: () = assert!(cfg!(target_endian = "little"));
 
 pub use merkle::MerkleTree;
-pub use stack_open::{Committed, RingSwitchOpen, StackClaim, commit, open};
+pub use stack_open::{Committed, RingSwitchOpen, StackClaim, commit, open, zk_weight};
 pub use whir::{Dense, dot_par, fold_rounds, sample_queries};
 pub use whir_induce::induce_prefix;
 
