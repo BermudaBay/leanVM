@@ -6,13 +6,13 @@ mod whir;
 #[cfg(test)]
 mod tests;
 
-use lean_pcs_verifier::{Commitment, LOG_INV_RATE, PcsClaim, ZkLevel, ood_points, zk_levels};
+use lean_pcs_verifier::{Commitment, LOG_INV_RATE, PcsClaim, ZkLevel, ood_points, weighted_seed, zk_levels};
 use primitives::field::{Acc8, F64, F64x8, F192, F192x8, dot};
 use primitives::multilinear::eq_table;
 use primitives::transcript::ProverState;
 use rand::CryptoRng;
 use verifier::{Digest, E, keccak_hash};
-use whir::{Oracle, seed_mask_cells};
+use whir::{Main, Oracle, seed_mask_cells};
 
 /// The committed words and the prover's state for [`open`].
 pub struct Committed {
@@ -127,6 +127,32 @@ pub fn open(committed: Committed, point: &[E], rng: &mut impl CryptoRng) -> (Pcs
         value: E::from(value),
     };
     let mut ps = ProverState::new(keccak_hash(&claim.encode()).words(), [0; 4]);
-    whir::open(&mut ps, &committed, &point, &lane_values, rng);
+    whir::open(&mut ps, &committed, &Main::Point(&point, &lane_values), rng);
     (claim, ps.into_proof())
+}
+
+/// Opens `value = sum_i weight[i] word_i` and returns `value` and its proof, which `verify_weighted_at_rate` checks.
+/// `binding` must fix `weight`. Use fresh randomness, as for [`open`].
+///
+/// # Panics
+///
+/// If `weight` does not have `2^n` entries or all the pad weights of a code switch are zero.
+#[doc(hidden)]
+pub fn open_weighted_at_rate(
+    committed: Committed,
+    weight: &[E],
+    binding: [u8; 32],
+    rng: &mut impl CryptoRng,
+) -> (E, Vec<u8>) {
+    assert_eq!(weight.len(), committed.words.len(), "a weight on each word");
+    let weight: Vec<F192> = weight.iter().map(|&x| F192::from(x)).collect();
+    let value: F192 = (weight.iter().zip(&committed.words))
+        .map(|(&w, &word)| w * F192::from(word))
+        .sum();
+    let n = committed.words.len().trailing_zeros() as usize;
+    let value = E::from(value);
+    let seed = weighted_seed(&committed.commitment, n, binding, value);
+    let mut ps = ProverState::new(seed.words(), [0; 4]);
+    whir::open(&mut ps, &committed, &Main::Weight(&weight), rng);
+    (value, ps.into_proof())
 }
