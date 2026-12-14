@@ -74,6 +74,21 @@ impl AdditiveNttF64 {
         );
     }
 
+    /// RS-encode a row-major message held apart into a whole codeword, handing `on_rows(first_row, rows)` every finished
+    /// block of rows while it is in cache.
+    pub fn encode_rows(
+        &self,
+        msg: &[F64],
+        num_ntts: usize,
+        log_inv_rate: usize,
+        on_rows: &(dyn Fn(usize, &[F64]) + Sync),
+    ) -> Vec<F64> {
+        match self.encode_interleaved_with(msg, num_ntts, log_inv_rate, false, on_rows) {
+            Codeword::Whole(data, _) => data,
+            _ => unreachable!("an encode that keeps its deep layers keeps the codeword whole"),
+        }
+    }
+
     /// Encode a lane-major message, handing `on_rows` every finished block, and keep what `keep` asks for.
     ///
     /// - The result equals `transpose_lane_major` into block 0 followed by the in-place encode.
