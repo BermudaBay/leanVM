@@ -1,0 +1,276 @@
+//! Level 0 of a weighted opening whose weight is a sum of window terms ([`Term`]). Each term splits at the lane bits
+//! into a sum of products `L(u) M(cell)`, so level 0 folds the lanes by a sumcheck on each lane's values `sum_cell
+//! M(cell) word(cell, u)`, as [`point_rounds`] does, and never builds the dense weight. The transcript is
+//! [`weighted_rounds`]' on the same weight, byte for byte: both send the round polynomials of the same sum.
+
+use super::*;
+
+/// One term of a weight on the `2^n` words, nonzero only on the aligned window `[offset, offset + 2^point.len())`.
+pub enum Term {
+    /// `scale eq(point, i - offset)` on word `i`.
+    Window {
+        offset: usize,
+        point: Vec<F192>,
+        scale: F192,
+    },
+    /// `Phi(eq(point, i - offset))` on word `i`, `Phi` the `F_2`-linear map with `phi[k]` the image of bit `k`
+    /// ([`F192::unit`]). The window covers whole cells.
+    Ring {
+        offset: usize,
+        point: Vec<F192>,
+        phi: Box<[F192; 192]>,
+    },
+}
+
+/// The terms with each lane's weight and value on each of their products, and the weight's value on the words.
+pub struct Prepared {
+    terms: Vec<Term>,
+    /// `L(u)`, product by product, lane by lane.
+    lane_weights: Vec<Vec<F192>>,
+    /// `sum_cell M(cell) word(cell, u)`, in the same order.
+    lane_values: Vec<Vec<F192>>,
+    pub(crate) value: F192,
+}
+
+/// `Phi(x)` for `Phi` given by the images of the bits.
+fn apply(phi: &[F192; 192], x: F192) -> F192 {
+    let mut acc = F192::ZERO;
+    for (limb, word) in x.to_limbs().into_iter().enumerate() {
+        let mut bits = word;
+        while bits != 0 {
+            acc += phi[64 * limb + bits.trailing_zeros() as usize];
+            bits &= bits - 1;
+        }
+    }
+    acc
+}
+
+/// The window's first cell, and its cells' `eq` table on the main coordinates of `point` (`point.len() >= fold`).
+fn cell_eqs(offset: usize, point: &[F192], fold: usize) -> (usize, Vec<F192>) {
+    assert!(offset.is_multiple_of(1 << point.len()), "an aligned window");
+    (offset >> fold, eq_table(&point[fold..]))
+}
+
+/// Each lane's weight and value on the products of `term`.
+fn products(committed: &Committed, term: &Term) -> (Vec<Vec<F192>>, Vec<Vec<F192>>) {
+    let (fold, words) = (committed.levels[0].fold, &committed.words);
+    let lanes = 1 << fold;
+    match term {
+        Term::Window { offset, point, scale } if point.len() >= fold => {
+            let window = &words[*offset..][..1 << point.len()];
+            let weights = eq_table(&point[..fold]).into_iter().map(|e| *scale * e).collect();
+            (vec![weights], vec![crate::lane_values(window, point, fold).0])
+        }
+        // A window inside one cell: the weight `eq(point, u - first)` on its lanes, the cell's words as the values.
+        Term::Window { offset, point, scale } => {
+            let (cell, first) = (offset >> fold, offset % lanes);
+            let eq = eq_table(point);
+            let weights = (0..lanes)
+                .map(|u| match u.checked_sub(first) {
+                    Some(k) if k < eq.len() => *scale * eq[k],
+                    _ => F192::ZERO,
+                })
+                .collect();
+            let values = words[cell * lanes..][..lanes].iter().map(|&w| F192::from(w)).collect();
+            (vec![weights], vec![values])
+        }
+        // `Phi(a(u) b(cell)) = sum_k bit_k(b(cell)) Phi(a(u) unit_k)`: 192 products, whose values are sums of words.
+        Term::Ring { offset, point, phi } => {
+            assert!(point.len() >= fold, "a ring window of whole cells");
+            let (first, b) = cell_eqs(*offset, point, fold);
+            let a = eq_table(&point[..fold]);
+            let weights = (0..192)
+                .map(|k| a.iter().map(|&a| apply(phi, a * F192::unit(k))).collect())
+                .collect();
+            const CELLS: usize = 1 << 10;
+            let sums = parallel::map_reduce(
+                b.len().div_ceil(CELLS),
+                || vec![0u64; 192 * lanes],
+                |t| {
+                    let mut acc = vec![0u64; 192 * lanes];
+                    for c in t * CELLS..((t + 1) * CELLS).min(b.len()) {
+                        let cell = &words[(first + c) * lanes..][..lanes];
+                        for (limb, mut bits) in b[c].to_limbs().into_iter().enumerate() {
+                            while bits != 0 {
+                                let k = 64 * limb + bits.trailing_zeros() as usize;
+                                for (acc, word) in acc[k * lanes..][..lanes].iter_mut().zip(cell) {
+                                    *acc ^= word.0;
+                                }
+                                bits &= bits - 1;
+                            }
+                        }
+                    }
+                    acc
+                },
+                |mut x, y| {
+                    x.iter_mut().zip(y).for_each(|(x, y)| *x ^= y);
+                    x
+                },
+            );
+            let values = sums
+                .chunks(lanes)
+                .map(|s| s.iter().map(|&w| F192::from(F64(w))).collect())
+                .collect();
+            (weights, values)
+        }
+    }
+}
+
+/// Each term's products on the committed words, and the weight's value.
+pub fn prepare(committed: &Committed, terms: Vec<Term>) -> Prepared {
+    let (mut lane_weights, mut lane_values) = (Vec::new(), Vec::new());
+    for term in &terms {
+        let (weights, values) = products(committed, term);
+        lane_weights.extend(weights);
+        lane_values.extend(values);
+    }
+    let value = (lane_weights.iter().zip(&lane_values))
+        .map(|(w, v)| w.iter().zip(v).map(|(&w, &v)| w * v).sum::<F192>())
+        .sum();
+    Prepared {
+        terms,
+        lane_weights,
+        lane_values,
+        value,
+    }
+}
+
+/// Folds level 0 from the terms and the commitment's two evaluations: [`weighted_rounds`] on the weight the terms sum
+/// to.
+pub(super) fn term_rounds(ps: &mut ProverState, committed: &Committed, prepared: &Prepared) -> Folded {
+    let level = &committed.levels[0];
+    let (fold, lanes, seed_mask) = (level.fold, 1 << level.fold, &committed.seed_mask);
+    let (mask_weights, epsilon) = mask_sum(ps, level, &seed_mask[level.seeds() * lanes..]);
+    let scales = powers(epsilon, 4);
+    let ood = ood_points((level.main_vars + fold) as u8, &committed.commitment.root)
+        .map(|z| z.into_iter().map(F192::from).collect::<Vec<_>>());
+    let ood_eqs = ood.each_ref().map(|z| eq_table(&z[..fold]));
+    let n_products = prepared.lane_weights.len();
+    let width = n_products + 2 + level.mask;
+    let (mut weights, mut values) = (Vec::with_capacity(width * lanes), Vec::with_capacity(width * lanes));
+    for u in 0..lanes {
+        weights.extend(prepared.lane_weights.iter().map(|w| scales[1] * w[u]));
+        values.extend(prepared.lane_values.iter().map(|v| v[u]));
+        weights.extend([scales[2] * ood_eqs[0][u], scales[3] * ood_eqs[1][u]]);
+        values.extend(committed.ood_lane_values.each_ref().map(|v| v[u]));
+        weights.extend((0..level.mask).map(|e| mask_weights[e * lanes + u]));
+        values.extend((level.seeds()..level.offset()).map(|e| F192::from(seed_mask[e * lanes + u])));
+    }
+    let (folded, _, gammas) = product_sumcheck(ps, weights, values, width, F192::ONE);
+    let mut main = main_weight(
+        [&ood[0][fold..], &ood[1][fold..], &ood[0][fold..]],
+        [folded[n_products], folded[n_products + 1], F192::ZERO],
+    );
+    let mut at = 0;
+    for term in &prepared.terms {
+        match term {
+            Term::Window { offset, point, .. } if point.len() >= fold => {
+                let (first, eq) = cell_eqs(*offset, point, fold);
+                let scale = folded[at];
+                parallel::chunks_mut(&mut main[first..][..eq.len()], 1 << 12, |c, out| {
+                    for (m, &e) in out.iter_mut().zip(&eq[c << 12..]) {
+                        *m += scale * e;
+                    }
+                });
+                at += 1;
+            }
+            Term::Window { offset, .. } => {
+                main[offset >> fold] += folded[at];
+                at += 1;
+            }
+            Term::Ring { offset, point, .. } => {
+                let (first, b) = cell_eqs(*offset, point, fold);
+                let phi: &[F192; 192] = folded[at..][..192].try_into().unwrap();
+                parallel::chunks_mut(&mut main[first..][..b.len()], 1 << 12, |c, out| {
+                    for (m, &b) in out.iter_mut().zip(&b[c << 12..]) {
+                        *m += apply(phi, b);
+                    }
+                });
+                at += 192;
+            }
+        }
+    }
+    Folded {
+        lane: fold_lanes(committed, &eq_table(&gammas)),
+        weight: (main.into_iter())
+            .chain(std::iter::repeat_n(F192::ZERO, level.seeds()))
+            .chain(folded[n_products + 2..].iter().copied())
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lean_pcs_verifier::verify_weighted_at_rate;
+    use rand::{SeedableRng, rngs::StdRng};
+    use verifier::multilinear_eval;
+
+    use super::*;
+    use crate::{commit_at_rate, open_terms_at_rate, open_weighted_at_rate, prepare_terms};
+
+    /// Windows wider and narrower than a cell, a ring window and overlaps: the term opening is the dense one's proof.
+    #[test]
+    fn terms_open_as_their_dense_weight() {
+        let n = 16;
+        for log_inv_rate in [1, 4] {
+            let commit = || {
+                let mut rng = StdRng::seed_from_u64(log_inv_rate as u64);
+                let words = (0..1 << n).map(|_| F64::uniform(&mut rng)).collect();
+                (commit_at_rate(words, log_inv_rate, &mut rng), rng)
+            };
+            let (committed, mut rng) = commit();
+            let fold = committed.levels[0].fold;
+            let terms = || {
+                let mut rng = StdRng::seed_from_u64(9);
+                let mut random = |k: usize| (0..k).map(|_| F192::uniform(&mut rng)).collect::<Vec<_>>();
+                vec![
+                    Term::Window {
+                        offset: 1 << 13,
+                        point: random(13),
+                        scale: random(1)[0],
+                    },
+                    Term::Window {
+                        offset: 0,
+                        point: random(14),
+                        scale: F192::ONE,
+                    },
+                    Term::Window {
+                        offset: 48,
+                        point: random(fold - 2),
+                        scale: random(1)[0],
+                    },
+                    Term::Ring {
+                        offset: 1 << 12,
+                        point: random(12),
+                        phi: random(192).try_into().unwrap(),
+                    },
+                ]
+            };
+            let mut dense = vec![F192::ZERO; 1 << n];
+            for term in terms() {
+                match term {
+                    Term::Window { offset, point, scale } => {
+                        for (d, e) in dense[offset..].iter_mut().zip(eq_table(&point)) {
+                            *d += scale * e;
+                        }
+                    }
+                    Term::Ring { offset, point, phi } => {
+                        for (d, e) in dense[offset..].iter_mut().zip(eq_table(&point)) {
+                            *d += apply(&phi, e);
+                        }
+                    }
+                }
+            }
+            let dense: Vec<E> = dense.into_iter().map(E::from).collect();
+            let (value, prepared) = prepare_terms(&committed, terms());
+            let proof = open_terms_at_rate(committed, &prepared, [3; 32], &mut rng);
+            let (committed, mut rng) = commit();
+            let (dense_value, dense_proof) = open_weighted_at_rate(committed, &dense, [3; 32], &mut rng);
+            assert_eq!((value, &proof), (dense_value, &dense_proof), "rate {log_inv_rate}");
+            let (committed, _) = commit();
+            let mle = |r: &[E]| multilinear_eval(&dense, r).unwrap();
+            let commitment = committed.commitment();
+            assert!(verify_weighted_at_rate(&commitment, n, log_inv_rate, &mle, value, [3; 32], &proof).is_ok());
+        }
+    }
+}
