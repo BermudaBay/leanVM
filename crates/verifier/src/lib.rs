@@ -5,6 +5,8 @@
 //! What the transcription has no counterpart for sits in modules of its own: the prepared [`Bytecode`] and what the statement of an aggregate adds, [`da`].
 //!
 //! One walk of the protocol serves two entry points. [`verify_execution`] checks the proof. [`replay_unchecked`] reads the same [`Summary`] out of it and checks nothing: every check it leaves out is behind `Transcript::checked`.
+//!
+//! The reductions are generic over [`Value`]: a plain walk runs them over [`E`], a zk-mode walk over [`zk::record::Sym`] (`doc/zk-mode-192.md`).
 
 #![forbid(unsafe_code)]
 
@@ -19,7 +21,9 @@ mod merkle;
 mod multilinear;
 mod ring_switch;
 mod transcript;
+mod value;
 mod whir;
+pub mod zk;
 
 pub use bytecode::{Bytecode, KECCAK_BYTECODE_FLAG_SLOT, keccak_flags_are_valid};
 pub use field::{E, K, clmul};
@@ -28,7 +32,7 @@ pub use layout::{
     min_execution_stacked_log,
 };
 pub use merkle::MerklePath;
-pub use transcript::{RATE_SCALARS, Read, SECURITY_BITS};
+pub use transcript::{RATE_SCALARS, Read, SECURITY_BITS, grinding_bits};
 pub use whir::{
     INITIAL_FOLDING_FACTOR, MAX_LOG_INV_RATE, MIN_LOG_INV_RATE, QUERY_GRINDING_BITS, RESIDUAL_MAX_LOG,
     RS_DOMAIN_INITIAL_REDUCTION_FACTOR, RS_DOMAIN_SUBSEQUENT_REDUCTION_FACTOR, SUBSEQUENT_FOLDING_FACTOR, whir_queries,
@@ -38,6 +42,7 @@ pub use whir::{
 pub use bus::N_TREES as N_BUS_TREES;
 pub use hash::Digest;
 pub use multilinear::{Placement, stack_offsets};
+use ring_switch::ring_switch;
 pub use whir::{Subspace, WhirConfig, derive_config, subspace_roots};
 
 // What leanPCS reads of the protocol.
@@ -47,6 +52,10 @@ pub use multilinear::{dot, eq_eval, eq_kernel, multilinear_eval};
 pub use transcript::{Transcript, sumcheck};
 pub use whir::{ext_row, novel_eval, sample_queries};
 
+// What a zk-mode walk reads of the protocol: the values it computes on, and the stack's claims as data.
+pub use layout::Layout;
+pub use value::Value;
+
 use bus::{ColumnClaim, table_sumcheck, verify_bus_balance};
 use hash::{ROUNDS, STATE_LANES};
 use keccak::{INPUT_WORDS, KeccakShape, LANE_BITS, OUTPUT_WORDS, output_weights, verify_keccak};
@@ -54,7 +63,6 @@ use layout::{
     GLOBAL_COLUMN_BASES, KECCAK_INW, KECCAK_OUT, MEMORY_0, MEMORY_1, MEMORY_2, N_TABLES, OP_KECCAK, QKECCAK,
     build_layout,
 };
-use ring_switch::ring_switch;
 use std::ops::Range;
 use whir::verify_whir;
 
@@ -86,6 +94,8 @@ pub enum VerifierError {
     CommittedSize,
     StackedClaims,
     BytecodeShape,
+    /// A zk-mode record differs from the shape its proof announces.
+    ZkShape,
 }
 
 impl std::fmt::Display for VerifierError {
@@ -115,6 +125,7 @@ impl std::fmt::Display for VerifierError {
             Self::CommittedSize => "committed size outside the PCS window",
             Self::StackedClaims => "too many stacked claims",
             Self::BytecodeShape => "bytecode is not the encoding of a program",
+            Self::ZkShape => "zk-mode record does not match its announced shape",
         };
         f.write_str(message)
     }
@@ -132,7 +143,17 @@ pub fn require(condition: bool, error: VerifierError) -> Result<(), VerifierErro
 pub const MAX_STACKED_CLAIMS: usize = 512;
 
 /// The weight a claim puts on the stack, and the value it claims for it.
-type StackClaim<'a> = (Box<dyn Fn(&[E]) -> E + 'a>, E);
+pub type StackClaim<'a, V = E> = (Box<dyn Fn(&[E]) -> E + 'a>, V);
+
+/// `claims` batched by `scales`: the weight `sum_i scales_i w_i`, at a point, and the target `sum_i scales_i v_i`.
+pub fn batch_claims<'c, V: Value>(scales: &'c [E], claims: &'c [StackClaim<V>]) -> (impl Fn(&[E]) -> E + 'c, V) {
+    let values: Vec<V> = claims.iter().map(|(_, value)| *value).collect();
+    let basis = move |point: &[E]| {
+        let weights: Vec<E> = claims.iter().map(|(weight, _)| weight(point)).collect();
+        dot(scales, &weights)
+    };
+    (basis, dot(scales, &values))
+}
 
 /// Discharge every claim on the committed stack in one opening: the same powers of one challenge
 /// batch the values into the target, and the weights into the basis WHIR evaluates at its terminal point.
@@ -144,14 +165,9 @@ fn verify_stacked_opening(
     log_inv_rate: usize,
     claims: &[StackClaim],
 ) -> Result<(), VerifierError> {
-    let values: Vec<E> = claims.iter().map(|(_, value)| *value).collect();
     require(claims.len() <= MAX_STACKED_CLAIMS, VerifierError::StackedClaims)?;
     let scales = powers(transcript.sample(), claims.len());
-    let evaluate_basis = |point: &[E]| {
-        let weights: Vec<E> = claims.iter().map(|(weight, _)| weight(point)).collect();
-        dot(&scales, &weights)
-    };
-    let target = dot(&scales, &values);
+    let (evaluate_basis, target) = batch_claims(&scales, claims);
     verify_whir(
         transcript,
         stack_log,
@@ -255,7 +271,7 @@ pub fn verify_keccak_batch(
 /// output's bits and one on the input words, batched by the powers of one challenge `r_word`, output word `w`
 /// weighing `r_word^w` and input word `v` weighing `r_word^(OUTPUT_WORDS + v)` (§sec:e2e-keccak): what the Keccak
 /// reduction takes. Each is its weights, per bit and per word, and its value.
-fn keccak_claims(transcript: &mut Transcript, out: &[E], input: &[E]) -> [(Vec<E>, E); 2] {
+pub fn keccak_claims<V: Value>(transcript: &mut Transcript, out: &[V], input: &[V]) -> [(Vec<E>, V); 2] {
     let weights = powers(transcript.sample(), OUTPUT_WORDS + INPUT_WORDS);
     let (w_out, w_in) = weights.split_at(OUTPUT_WORDS);
     [
@@ -267,8 +283,44 @@ fn keccak_claims(transcript: &mut Transcript, out: &[E], input: &[E]) -> [(Vec<E
 fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &[u8], checked: bool) -> Result<Summary, VerifierError> {
     let public_input = Digest(*public_input);
     let mut transcript = Transcript::new(proof, bytecode.fiat_shamir_iv, public_input, checked);
+    let (layout, table_rows, log_inv_rate) = read_shape(bytecode, &mut transcript)?;
 
-    // 1] memory log-size, table row counts, and log-inv-rate in WHIR
+    // 2] parse WHIR commitment: one Merkle root, then its OOD sample, which binds the commitment to one polynomial.
+    let root = transcript.next_digest()?;
+    let ood = read_ood(&mut transcript, layout.stack_log)?;
+
+    // 3] to 7] The reductions, over E.
+    let reduced = verify_reductions::<E>(&layout, public_input, &mut transcript)?;
+    let mut stack_claims = reduced.stack_claims;
+    stack_claims.push(ood);
+    verify_stacked_opening(
+        &mut transcript,
+        root,
+        layout.stack_log,
+        layout.stack_lanes,
+        log_inv_rate,
+        &stack_claims,
+    )?;
+
+    // 8] The bus's bytecode claim, last.
+    verify_bytecode_claim(&layout, &transcript, &reduced.bytecode_point, reduced.bytecode_value)?;
+    let read = transcript.finish()?;
+    Ok(Summary {
+        log_memory: layout.log_memory,
+        table_rows,
+        log_inv_rate,
+        bytecode_point: reduced.bytecode_point,
+        keccak_scalars: reduced.keccak_scalars,
+        read,
+    })
+}
+
+/// 1] The announced shape: the memory's log size, the table row counts and the log inverse rate in WHIR. Returns the
+/// layout they fix, the row counts and the rate.
+pub fn read_shape<'a>(
+    bytecode: &'a Bytecode,
+    transcript: &mut Transcript,
+) -> Result<(Layout<'a>, Vec<u64>, usize), VerifierError> {
     let announced = transcript.next_scalars(2 + N_TABLES)?;
     require(
         announced.iter().all(|value| value.c1 == 0 && value.c2 == 0),
@@ -286,14 +338,29 @@ fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &[u8], checked: boo
         (MIN_STACKED_LOG..=MAX_STACKED_LOG).contains(&layout.stack_log),
         VerifierError::CommittedSize,
     )?;
+    Ok((layout, table_rows, log_inverse_rate as usize))
+}
 
-    // 2] parse WHIR commitment: one Merkle root, then its OOD sample, which binds the commitment to one polynomial.
-    let root = transcript.next_digest()?;
-    let ood = read_ood(&mut transcript, layout.stack_log)?;
+/// What the reductions leave: the claims on the stack, in the batch's order, the ring switch's first, and the bus's
+/// bytecode claim.
+pub struct Reduced<V> {
+    pub stack_claims: Vec<StackClaim<'static, V>>,
+    pub bytecode_point: Vec<E>,
+    pub bytecode_value: V,
+    /// The positions of the scalars the Keccak reduction reads, in [`Read::scalars`].
+    pub keccak_scalars: Range<usize>,
+}
 
+/// 3] to 7], over values `V`: the bus, the table sumcheck, the public input's claims, the Keccak reduction and the ring
+/// switch. A zk-mode walk runs them in its hidden section.
+pub fn verify_reductions<V: Value>(
+    layout: &Layout,
+    public_input: Digest,
+    transcript: &mut Transcript,
+) -> Result<Reduced<V>, VerifierError> {
     // 3] Bus: one batched GKR over the push, pull and count trees, then the leaf decomposition, which leaves each table
     // a degree-2 claim per tree.
-    let bus = verify_bus_balance(&layout, &mut transcript)?;
+    let bus = verify_bus_balance(layout, transcript)?;
 
     // 4] One batched (back-loaded) "table sumcheck" over every table, at the bus point, proving the target the
     // trees' leaf claims derive. Each bus tree takes one power of xi, shared by every table.
@@ -307,7 +374,7 @@ fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &[u8], checked: boo
         &form_powers,
         &bus.point,
         target,
-        &mut transcript,
+        transcript,
     )?;
     let mut claims = bus.claims;
     for (base, (point, values)) in GLOBAL_COLUMN_BASES.into_iter().zip(&evaluations) {
@@ -330,7 +397,7 @@ fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &[u8], checked: boo
         claims.push(ColumnClaim {
             column,
             point: public_point.clone(),
-            value: multilinear_eval(&[K(low), K(high)], &[public_challenge])?,
+            value: V::from(multilinear_eval(&[K(low), K(high)], &[public_challenge])?),
         });
     }
 
@@ -340,12 +407,12 @@ fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &[u8], checked: boo
     let (point, values) = &evaluations[OP_KECCAK];
     let keccak_start = transcript.scalars_read();
     let [output, inputs] = keccak_claims(
-        &mut transcript,
+        transcript,
         &values[KECCAK_OUT..KECCAK_OUT + OUTPUT_WORDS],
         &values[KECCAK_INW..KECCAK_INW + INPUT_WORDS],
     );
     let (opening, slices) = verify_keccak(
-        &mut transcript,
+        transcript,
         layout.keccak,
         point,
         (&output.0, output.1),
@@ -356,38 +423,35 @@ fn walk(bytecode: &Bytecode, public_input: &[u8; 32], proof: &[u8], checked: boo
     // 7] Ring-switching: the opening's slices. Its claim is supported on q_keccak's region of the stack, so its weight
     // carries the placement's selector, and it leads the batch, taking the first power.
     let qkeccak = layout.placements[QKECCAK].expect("q_keccak is committed");
-    let (target, weight) = ring_switch(opening, &slices, &mut transcript);
-    let mut stack_claims: Vec<StackClaim> = vec![(
+    let (target, weight) = ring_switch(opening, &slices, transcript);
+    let mut stack_claims: Vec<StackClaim<V>> = vec![(
         Box::new(move |x| qkeccak.eq_above(x) * weight(&x[..qkeccak.variables])),
         target,
     )];
-    stack_claims.extend(claims.iter().filter_map(|claim| claim.on_stack(&layout)));
-    stack_claims.push(ood);
-    verify_stacked_opening(
-        &mut transcript,
-        root,
-        layout.stack_log,
-        layout.stack_lanes,
-        log_inverse_rate as usize,
-        &stack_claims,
-    )?;
+    stack_claims.extend(claims.iter().filter_map(|claim| claim.on_stack(layout)));
+    Ok(Reduced {
+        stack_claims,
+        bytecode_point: bus.bytecode_point,
+        bytecode_value: bus.bytecode_value,
+        keccak_scalars,
+    })
+}
 
-    // 8] The bus's bytecode claim, last: a pass over the bytecode.
+/// 8] The bus's bytecode claim: a pass over the bytecode.
+pub fn verify_bytecode_claim<V: Value>(
+    layout: &Layout,
+    transcript: &Transcript,
+    point: &[E],
+    value: V,
+) -> Result<(), VerifierError> {
     if transcript.checked() {
-        require(
-            layout.bytecode.evaluate(&bus.bytecode_point)? == bus.bytecode_value,
+        V::require_eq(
+            V::from(layout.bytecode.evaluate(point)?),
+            value,
             VerifierError::BytecodeValue,
         )?;
     }
-    let read = transcript.finish()?;
-    Ok(Summary {
-        log_memory: layout.log_memory,
-        table_rows,
-        log_inv_rate: log_inverse_rate as usize,
-        bytecode_point: bus.bytecode_point,
-        keccak_scalars,
-        read,
-    })
+    Ok(())
 }
 
 #[cfg(test)]
