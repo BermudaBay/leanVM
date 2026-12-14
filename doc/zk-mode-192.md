@@ -1,0 +1,258 @@
+# Zero-knowledge mode over GF(2^192): design note
+
+This note designs an opt-in zero-knowledge mode for leanVM on main past #1160 (`E = GF(2^192)`, plain WHIR,
+128-bit security). It has three parts:
+
+- **Stage 1.** The hiding commitment and opening come from leanPCS, leanVM's PCS plus ZOOK [ZOOK]. #1179 is han0110's
+  draft PR on `leanEthereum/leanVM` branch `lean-pcs`.
+- **Stages 2 and 3.** These come from trilitech's zk mode (`trilitech/leanVM` branch `zk-mode`, head `1505813f0`, by
+  Arthur Breitman, MIT/Apache-2.0): one-time pads over the hidden scalars, the verifier's recording mode, and the
+  Libra-masked Spartan outer proof [VEIL, Libra, Spartan].
+
+trilitech's own stage 1 is replaced. Its hiding PCS and Lemmas U, R, L and K1 to K3 are arguments about the affine
+WHIR combiner and the two-limb field that #1160 removed.
+
+**Pins.**
+
+- #1179 head: `5222cf4cf9530937524c712830ad798a5ec29b9a`, rebased onto main `ee8618e28873bf00a783eeeb1c41b690ddda5469`.
+- This branch: `nubia/zk-mode-192-ee8618e`.
+- #1179 is a draft and will move. Each change of its protocol needs this note's section 3 checked again.
+
+Plain proofs are unchanged byte for byte. The zk mode runs only through its own entry points (`verify_execution_zk`,
+`prove_zk`), and the plain path draws no randomness.
+
+## 1. What has to be hidden
+
+A plain proof is a deterministic function of the statement and the witness, so a guessed witness confirms itself. In
+transcript order it leaks:
+
+- the stack's root and its OOD answer;
+- the round messages and final evaluations of every reduction: bus GKR, bytecode share, table sumcheck, Keccak
+  reduction and ring switch;
+- the opening's level-0 rows and everything derived from the folded stack.
+
+These are trilitech's three kinds (their `doc/zk-mode.md` section 1):
+
+1. linear functionals of the stack, from the commitment and the opening;
+2. sumcheck round messages;
+3. final evaluations used in nonlinear checks.
+
+The shape is public: `log_memory`, the table heights and the rate. An application that proves private data runs at a
+shape that does not depend on it.
+
+## 2. The protocol
+
+### 2.1 The mode, the randomness, the counts
+
+- **The IV.** `iv_zk = Keccak-256("leanvm-zk-192-v1" || iv)`. No challenge of a zk proof is one of a plain proof, and a
+  proof of one mode fails as the other.
+- **The randomness.** The prover draws every random word from one stream (`ZkRandomness`, uniform 64-bit words) before
+  any parallel work, so a seed reproduces a proof at any thread count. Production seeds the stream from the OS.
+- **The counts.** The record's counts `hidden`, `aux` and `rows` (section 2.4) are three scalars sent after the shape.
+  They are functions of the shape alone. The prover finds them with a dry recording walk, and the verifier refuses
+  counts that differ from its own walk's.
+
+### 2.2 The stack commitment (stage 1, leanPCS)
+
+The zk stack is the plain stack with `MASK_WORDS = 16` uniform `K` words appended after the last placed word. If the
+plain stack has fewer free words, `stack_log` grows by one.
+
+The prover commits it with leanPCS at the proof's rate (`lean_pcs_prover::commit_at_rate`). The commitment is the root
+and two OOD answers, `f(z^(0))` and `f(z^(1))`, at points the root fixes. The transcript absorbs the root and both
+answers before any challenge. This replaces the plain commitment and its OOD sample: the two answers are leanPCS's
+binding (EIP draft, "Absorb the whole commitment").
+
+### 2.3 The key commitment
+
+The key vector is a list of `E` entries, as in trilitech section 4.4 with their order:
+
+1. the two dummy rows `(u_1, v_1, w_1, u_2, v_2, w_2)` with `w = u v`;
+2. the outer mask `g_c, g_00, g_01, …` (`1 + 2l` entries);
+3. one key per hidden scalar;
+4. one key per auxiliary value.
+
+Entry `e` occupies words `4e`, `4e + 1` and `4e + 2`, which hold its limbs `c0`, `c1` and `c2`. Word `4e + 3` is zero.
+`MASK_WORDS` uniform words follow, then zeros up to `2^n_K` words, with `n_K >= MIN_VARIABLES = 16`.
+
+The key commitment is a leanPCS commitment, absorbed before the bus as the stack's is. A linear claim
+`sum_e c_e entry_e` is the word claim with weights `(c_e, c_e y, c_e y^2, 0)` on words `4e .. 4e + 3`.
+
+### 2.4 The hidden section, the pads and the record
+
+The hidden section runs from the bus's first message to the stack's mask value `mu` (section 2.5). It covers:
+
+- the bus GKR: roots, rounds, layer values and leaf column values;
+- the bytecode share and its sumcheck;
+- the table sumcheck: rounds and column values;
+- the Keccak reduction: claims, rounds, layer values and slices;
+- `mu`.
+
+Every scalar of `E` sent there is sent as `x + k_i`, with `k_i` the `i`-th hidden key, so a scalar's three limbs are
+XORed with the key's. Grinding nonces are not scalars and are never padded. The sponge absorbs the sent bytes, so
+every challenge is a function of what was sent.
+
+The verifier's checks are generic over a `Value` trait (trilitech section 4.3, ported):
+
+- **Over `E`** they are the plain verifier's checks, unchanged.
+- **Over `Sym`** they record. A `Sym` is a public constant, or a node of a linear graph over the key vector:
+  - a hidden read is `sent + key(i)`;
+  - a product of two non-constant values is an auxiliary value `z_j`, with the row `a * b = z_j`;
+  - `require_nonzero(v)` is the auxiliary value `v^-1`, with the row `v * v^-1 = 1`;
+  - `require_eq` is a linear row.
+
+  Checks on public values (grinding, Merkle paths) run as in a plain proof.
+
+The ring switch's target is computed with trilitech's Horner form in squarings, which takes 63 product rows instead
+of 672.
+
+### 2.5 The stack's opening
+
+The plain verifier batches the stack claims into one weight with powers of `lambda`: the ring switch's claim, then
+the point claims. The zk mode keeps that weight, drops the plain OOD claim (leanPCS's answers replace it), and adds a
+mask claim, in this order:
+
+1. The verifier samples `p`, a point on the mask words.
+2. The prover sends `mu = <eq(p, .), mask words>` as a hidden scalar.
+3. The verifier samples `lambda`.
+4. The claim is `W = sum_(i < J) lambda^i w_i + lambda^J eq_mask(p, .)`, with target
+   `T = sum_(i < J) lambda^i v_i + lambda^J mu`. `T` is a node, since the `v_i` and `mu` are hidden.
+5. The prover sends `T` in the clear. The record takes the linear row `T_node = T`, and `T` becomes the value of the
+   leanPCS claim on the stack with weight `W`.
+
+The leanPCS opening proof is appended to the proof (section 2.8). Its claim also binds the leanVM sponge's state at
+that point: the state hash is a word of the claim the opening transcript starts from. That state fixes `W`'s
+challenges.
+
+**leanPCS change.** #1179 opens a claim at one point: the weight is `eq(point, .)`. Its verifier uses a claim's weight
+only through its multilinear extension at the end point (`Opening::main_weight`), and its prover only through the lane
+fold of the weight's table. The zk mode adds a hidden entry point, `open_weighted` / `verify_weighted`. It takes the
+dense weight table on the prover side and the weight's evaluator on the verifier side, `Fn(&[E]) -> E`, as plain
+leanVM's `evaluate_basis` does. The public claim format is unchanged.
+
+### 2.6 The auxiliary values and the outer proof
+
+After the opening's claim, the walk records the bus's bytecode check. The prover then sends each auxiliary value
+under its key. The outer proof is trilitech's (section 4.5), ported:
+
+- the record's rows plus the two dummy rows, `n = rows + 2` on `{0,1}^l`;
+- a grind of `grinding_bits(l)` bits, then `tau`;
+- `s_g`, then `alpha`;
+- `l` rounds of the eq-factored sumcheck of `F + alpha g`;
+- `a`, `b`, `c`, then `gamma`.
+
+Two claims on the key vector remain, both with public values: the row claim, pulled back through the record's graph,
+and the mask claim.
+
+### 2.7 The key commitment's opening
+
+The verifier samples `delta`. The row claim plus `delta` times the mask claim is one linear claim on the key words,
+with a public value. It is opened with leanPCS's weighted opening, which hides the key vector given that public value.
+
+### 2.8 The proof
+
+```text
+proof = leanVM transcript || stack opening || key opening
+```
+
+Each opening is a leanPCS proof, preceded by its length as a little-endian word. The leanVM transcript is read with
+the plain front and back cursors.
+
+## 3. Soundness
+
+- **Plain messages.** Every plain message keeps its plain error and grind.
+- **Binding.** Both commitments take their two OOD answers before any challenge, so after them each is bound to one
+  polynomial of its list. The bound is `C(L, 2) (n / |E|)^2` per root, below `2^-300` at `L = 2^16`, as in the EIP
+  draft. Every later challenge then faces one stack `f*` and one key vector `k*`. A hidden value is the fixed
+  `sent - k*_i` from the moment it is sent.
+- **leanPCS openings.** Their terms are leanPCS's own, derived and pinned by `crates/lean_pcs/verifier/tests/whir_table`
+  at `SECURITY_BITS = 128`. A weighted claim is a linear constraint, so the WHIR analysis is the one for a point claim
+  with a different weight.
+- **The batching `lambda`.** At most `(J + 1) L / |E|`, as plain, with one more claim.
+- **The record.** Its rows hold at `(k*, aux)` exactly when the plain checks pass at the values.
+- **The outer proof.** Its terms are trilitech's section 4.8 over a 192-bit field: `tau` is `l / |E|` after
+  `grinding_bits(l)`, `alpha` and `gamma` are `2 / |E|` each, and each round is `3 / |E|`.
+- **`delta`.** `2 / |E|`.
+
+No term needs a grind beyond the plain ones and `grinding_bits(l)`.
+
+## 4. Honest-verifier zero knowledge: the argument and its basis
+
+The target is HVZK of the public-coin protocol at the public shape, hashes in the random-permutation model. The
+Fiat-Shamir proof is then simulated by programming the sponge at the challenges. The argument is a chain of lemmas,
+each labelled with what it rests on:
+
+| lemma | statement | basis |
+| --- | --- | --- |
+| **Z (leanPCS openings)** | Given the claim (commitment, weight, value), one opening of a fresh commitment is simulatable. | **ZOOK's published HVZK theorem** for its IOPP (Construction 11.1), which is for linear constraints on interleaved codes (the reference implementation's R1CS path opens a general linear claim, `prove_linear_in_transcript`). **Not covered verbatim**: #1179's six adaptations (novel basis, no empty-lane skipping, aux-cell order, base-field seeds and masks with extension-field challenges, multilinear OOD points, the tail sumcheck) and this note's weighted claim. #1179's own docs state its HVZK without a proof for the adaptations. |
+| **E (evaluation masking)** | Each commitment reveals three `E` values of its polynomial: two OOD answers and the claim value, which is `T` for the stack and the public key claim for the key vector. With 16 fresh uniform `K` words that no other message depends on, the values are uniform and independent of the data whenever the `9 x 16` `K`-matrix of the three weights restricted to those words has rank 9 (for the key commitment, rank 6 on the two OOD weights, since its claim value is public anyway). | **New**, elementary linear algebra; it is the masking rule of the leanPCS EIP draft's security considerations. The prover checks the rank and re-proves on failure (section 4.1). |
+| **P (pads)** | `x + k`, with `k` a fresh uniform key used for no other scalar and appearing nowhere else in the view, is uniform and independent of `x`. | **VEIL [DHRR26]**, the padded-transcript compiler. The keys appear only in the outer proof (Lemma S) and the key opening (Lemma Z given Lemma E). |
+| **Rec (the record)** | The recorder over `Sym` records exactly the plain verifier's checks; the counts depend on the shape alone. | **VEIL [DHRR26] Lemma 4.3**, for the recording interpretation. Its correctness for this verifier is a property of the code, tested (`zk_proofs_of_two_witnesses_have_one_shape`, record-at-keys tests); not formalized. |
+| **S (outer proof)** | `s_g`, the round coefficients and `a`, `b` are uniform, and `c` is within `1/|E|` of uniform, when `alpha != 0`, `e_1, e_2 != 0` and `e_1 != e_2`. | **Libra's mask lemma [XZZPS19]** for `s_g` and the rounds. The dummy-row argument for `a`, `b`, `c` is **trilitech's Lemma S, new and unproven formally** (a short counting argument, their section 4.9). |
+| **M (roots)** | The roots and paths are simulatable. | Inside Lemma Z: ZOOK's seeds give unsalted leaves their min-entropy (ZOOK section 11, Appendix B, which #1179 follows). |
+
+**The simulator.** Given the statement and the shape, it:
+
+1. samples every challenge;
+2. samples every hidden scalar and auxiliary value uniformly (Lemma P);
+3. samples `T` and the stack's two OOD answers uniformly (Lemma E);
+4. runs leanPCS's simulator for the stack opening on the claim `(W, T)` (Lemma Z);
+5. samples the outer proof's messages as in Lemma S, and derives the key claim's value as the verifier does;
+6. samples the key commitment's OOD answers uniformly (Lemma E) and runs leanPCS's simulator for the key opening.
+
+**The hybrids.** Their distances add:
+
+- `epsilon_Z`, once per opening: ZOOK's bound, about `Q 2^-256` per opening in the random-permutation model for its
+  seeds;
+- `5 / |E|` for Lemma S;
+- zero for Lemmas P and E, on the accepted transcripts.
+
+### 4.1 Rejected challenges
+
+The rank of Lemma E and the conditions of Lemma S are predicates on public values. The prover checks them and, on a
+failure, proves again from the stream's next words, at most `MAX_ZK_ATTEMPTS = 8` times, as in trilitech section 4.9:
+
+- the stack's OOD rank is known at commit time;
+- the claim weight's rank is known after `lambda`;
+- Lemma S's conditions are known after the outer proof.
+
+The proof kept is a uniform attempt conditioned on the predicates. The simulator does the same rejection, so the
+lemmas hold exactly on both sides. No random-oracle query repeats across attempts, since each attempt's roots hash
+fresh seeds. Soundness is unaffected: restarting is open to any prover.
+
+### 4.2 What is not established
+
+- **Lemma Z for this instantiation.** ZOOK's theorem covers ZOOK's construction. #1179's adaptations and the weighted
+  claim need their own proof, or a check that the theorem's hypotheses survive them. Adaptation 4 (seeds and masks in
+  `K`, challenges in `E`) is the one closest to the `K`-rank conditions that troubled trilitech's stage 1. The ePrint
+  text could not be read from the build machine, so the theorem's exact hypotheses are quoted from #1179 and the
+  reference implementation's README, not from the paper.
+- **Lemmas E, Rec and S.** They are argued here and in trilitech's note, not formalized.
+- **The composition.** Lemma Z for the stack, then the outer proof, then Lemma Z for the keys is written as hybrids,
+  not proved in full. In particular, the stack opening's simulator must not need the stack's masks after Lemma E has
+  used them: the masks appear only in the three revealed values and in the opening, which Lemma Z simulates given its
+  claim.
+
+## 5. Cost model, for the nubia pipeline
+
+The zk verifier does the plain verifier's work over `Sym`, plus:
+
+- the pull-back of the row claim, one pass over the record's graph;
+- the outer proof, which is small;
+- two leanPCS openings. leanPCS costs +18 % to +49 % native verify over the plain PCS (#1179's tables). The key
+  opening is a second, smaller WHIR.
+
+On trilitech's line, zk native verification cost 1.9x to 2.5x plain. The step-2 Stwo circuit is linear in Keccak
+permutations and `E` multiplications, so nubia projects step 2's cost on zk proofs from the zk verifier's operation
+counts before building the circuit.
+
+## References
+
+- [ZOOK] Zero-Knowledge IOPPs for Constrained Interleaved Codes, ePrint 2026/391; reference implementation
+  `WizardOfMenlo/zo0k`.
+- #1179: han0110, "feat(lean_pcs): add leanPCS draft implementation", `leanEthereum/leanVM`, draft.
+- [DHRR26] VEIL, the zero-knowledge compiler of a padded transcript, as cited by trilitech's `doc/zk-mode.md`.
+- [XZZPS19] Libra: succinct zero-knowledge proofs with optimal prover computation (masked sumcheck).
+- [Set20] Spartan.
+- trilitech zk mode: `trilitech/leanVM` branch `zk-mode`, `doc/zk-mode.md`, Arthur Breitman, MIT/Apache-2.0. Sections 2.1,
+  2.3, 2.4 and 2.6 of this note port its sections 3.1, 3.2, 4.2 to 4.5 and 4.9.
+- leanPCS EIP draft, `soispoke/leanPCS` branch `eip-field-192`: the claim format and the evaluation-masking rule.
