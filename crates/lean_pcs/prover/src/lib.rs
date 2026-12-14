@@ -9,12 +9,15 @@ mod tests;
 
 use fiat_shamir_prover::ProverState;
 use kit::{dot, mul_base8};
-use lean_pcs_verifier::{Commitment, LOG_INV_RATE, Level, PcsClaim, claim_iv, ladder, ood_points};
+use lean_pcs_verifier::{Commitment, LOG_INV_RATE, Level, PcsClaim, claim_iv, ladder, ood_points, weighted_seed};
 use primitives::field::{F64, F192, F192x8, Prod8};
 use primitives::multilinear::eq_table;
 use rand::CryptoRng;
 use verifier::{Digest, E};
-use whir::{Oracle, prove_whir, sample_lane_randomness};
+pub use whir::terms::{Prepared, Term};
+#[doc(hidden)]
+pub use whir::terms::{eq_table_seq, evaluate_lanes_seq, ring_sums_seq};
+use whir::{Oracle, prove_terms, prove_weighted, prove_whir, sample_lane_randomness};
 
 /// The committed words and the prover's state for [`open`].
 pub struct Committed {
@@ -129,4 +132,51 @@ pub fn open(committed: Committed, point: &[E], rng: &mut impl CryptoRng) -> (Pcs
     let mut ps = ProverState::new(claim_iv(&claim).words(), [0; 4]);
     prove_whir(&mut ps, committed, point, lane_evals, rng);
     (claim, ps.into_proof())
+}
+
+/// Opens `value = sum_i weight[i] word_i` and returns `value` and its proof, which `verify_weighted_at_rate` checks.
+/// `binding` must fix `weight`. Use fresh randomness, as for [`open`].
+///
+/// # Panics
+///
+/// If `weight` does not have `2^n` entries or all the pad weights of a code switch are zero.
+#[doc(hidden)]
+pub fn open_weighted_at_rate(
+    committed: Committed,
+    weight: &[E],
+    binding: [u8; 32],
+    rng: &mut impl CryptoRng,
+) -> (E, Vec<u8>) {
+    assert_eq!(weight.len(), committed.words.len(), "a weight on each word");
+    let weight: Vec<F192> = weight.iter().map(|&x| F192::from(x)).collect();
+    let value: F192 = (weight.iter().zip(&committed.words))
+        .map(|(&w, &word)| w * F192::from(word))
+        .sum();
+    let value = E::from(value);
+    let n = committed.words.len().trailing_zeros() as usize;
+    let mut ps = ProverState::new(weighted_seed(&committed.commitment, n, binding, value).words(), [0; 4]);
+    prove_weighted(&mut ps, committed, weight, rng);
+    (value, ps.into_proof())
+}
+
+/// The value on the committed words of the weight `terms` sum to, and what [`open_terms_at_rate`] opens.
+#[doc(hidden)]
+pub fn prepare_terms(committed: &Committed, terms: Vec<Term>) -> (E, Prepared) {
+    let prepared = whir::terms::prepare(committed, terms);
+    (E::from(prepared.value), prepared)
+}
+
+/// [`open_weighted_at_rate`] on the weight `prepared`'s terms sum to, with the same proof, without its dense weight.
+#[doc(hidden)]
+pub fn open_terms_at_rate(
+    committed: Committed,
+    prepared: &Prepared,
+    binding: [u8; 32],
+    rng: &mut impl CryptoRng,
+) -> Vec<u8> {
+    let n = committed.words.len().trailing_zeros() as usize;
+    let seed = weighted_seed(&committed.commitment, n, binding, E::from(prepared.value));
+    let mut ps = ProverState::new(seed.words(), [0; 4]);
+    prove_terms(&mut ps, committed, prepared, rng);
+    ps.into_proof()
 }
