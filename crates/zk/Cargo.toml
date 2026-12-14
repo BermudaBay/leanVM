@@ -1,0 +1,14 @@
+[package]
+name = "leanvm_zk"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "leanVM's zero-knowledge mode over leanPCS: its public parts and its verifier (doc/zk-mode-192.md)"
+
+[lints]
+workspace = true
+
+[dependencies]
+lean_pcs_verifier = { path = "../lean_pcs/verifier" }
+verifier.workspace = true
+
