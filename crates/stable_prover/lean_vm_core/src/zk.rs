@@ -16,7 +16,7 @@ use verifier::zk::record::Keys;
 use verifier::zk::spartan::{RowClaim, log_rows, mask_weight};
 use verifier::{E, read_shape};
 
-use crate::cpu::{ProveError, announce_public, execute, prove_reductions, public_input_bytes, witness_of};
+use crate::cpu::{ProveError, announce_public, execute, from_scalar, prove_reductions, public_input_bytes, witness_of};
 use crate::pcs;
 
 /// Attempts before [`prove_zk`] gives up on challenges that fail a hiding check (`doc/zk-mode-192.md` section 4.1).
@@ -173,11 +173,23 @@ fn prove_spartan(ps: &mut ProverState, sides: [Vec<F192>; 3], mask: &[F192]) -> 
 /// word from `rng`. Returns the proof and the run's [`Stats`].
 pub fn prove_zk(
     program: &Program,
-    witness: &[(String, Vec<Vec<F192>>)],
-    public_input: [F192; 2],
+    witness: &[(String, Vec<Vec<E>>)],
+    public_input: [E; 2],
     log_inv_rate: usize,
     rng: &mut dyn ZkRandomness,
 ) -> Result<(Vec<u8>, Stats), ProveError> {
+    let witness: Vec<(String, Vec<Vec<F192>>)> = (witness.iter())
+        .map(|(name, entries)| {
+            (
+                name.clone(),
+                entries
+                    .iter()
+                    .map(|e| e.iter().map(|&c| from_scalar(c)).collect())
+                    .collect(),
+            )
+        })
+        .collect();
+    let (witness, public_input) = (&witness[..], public_input.map(from_scalar));
     if !(pcs::MIN_LOG_INV_RATE..=pcs::MAX_LOG_INV_RATE).contains(&log_inv_rate) {
         return Err(ProveError::InvalidRate { log_inv_rate });
     }
