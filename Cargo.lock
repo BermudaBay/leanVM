@@ -882,9 +882,13 @@ dependencies = [
 name = "leanvm_zk"
 version = "0.1.0"
 dependencies = [
+ "experimental_lean_vm_core",
+ "experimental_primitives",
  "getrandom",
+ "isa",
  "lean_pcs_verifier",
  "verifier",
+ "zkdsl_compiler",
 ]
 
 [[package]]
