@@ -395,24 +395,24 @@ fn batched(rounds: &[Rounds], terms: impl Iterator<Item = E>) -> E {
     (rounds.iter().zip(terms)).fold(E::ZERO, |sum, (rounds, term)| (sum + term) * rounds.epsilon)
 }
 
-/// The three evaluation points and the challenges needed to recover the deferred weights in step 5.
-struct Opening {
-    points: [Vec<E>; 3],
+/// The multilinear extension of a claim's weight on the words, `eq(point, .)` for a point claim.
+pub(crate) type Weight<'a> = &'a dyn Fn(&[E]) -> E;
+
+/// The weights of the three claims and the challenges needed to recover the deferred weights in step 5.
+struct Opening<'a> {
+    weights: [Weight<'a>; 3],
     rounds: Vec<Rounds>,
     glued: Vec<GluedClaim>,
 }
 
-impl Opening {
+impl Opening<'_> {
     /// `c'_L(r) = sum_i epsilon_i .. epsilon_L c_i(gamma_i, .., gamma_L, r)`, with
-    /// `c_0` the batching of the `eq` of the three points and `c_(i+1)` the main weight of the claims glued at code
+    /// `c_0` the batching of the three claims' weights and `c_(i+1)` the main weight of the claims glued at code
     /// switch `i`.
     fn main_weight(&self, r: &[E]) -> E {
         let gammas = self.rounds.iter().flat_map(|rounds| &rounds.gammas);
         let point: Vec<E> = gammas.chain(r).copied().collect();
-        let input_weight = input_batched(
-            self.rounds[0].epsilon,
-            self.points.each_ref().map(|z| eq_eval(z, &point)),
-        );
+        let input_weight = input_batched(self.rounds[0].epsilon, self.weights.map(|weight| weight(&point)));
         let glued = (self.glued.iter()).map(|glued| glued.main_weight(&point[point.len() - glued.level.main_vars..]));
         batched(&self.rounds, once(input_weight).chain(glued))
     }
@@ -489,16 +489,16 @@ fn base_case(
     Ok(())
 }
 
-/// Verifies the caller's evaluation and the commitment's two evaluations in one opening.
+/// Verifies the caller's claim and the commitment's two evaluations in one opening.
 pub(crate) fn verify_whir(
     transcript: &mut Transcript,
     levels: &[ZkLevel],
     mut root: Digest,
-    claims: [(Vec<E>, E); 3],
+    claims: [(Weight, E); 3],
 ) -> Result<(), VerifierError> {
-    let values = claims.each_ref().map(|&(_, value)| value);
+    let values = claims.map(|(_, value)| value);
     let mut opening = Opening {
-        points: claims.map(|(point, _)| point),
+        weights: claims.map(|(weight, _)| weight),
         rounds: Vec::new(),
         glued: Vec::new(),
     };

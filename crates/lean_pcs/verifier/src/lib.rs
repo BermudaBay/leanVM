@@ -29,7 +29,7 @@ pub use whir::{MAX_VARIABLES, MIN_VARIABLES, ZkLevel, zk_levels};
 pub use whir::{levels_with_queries, mask_weight};
 
 use verifier::{Digest, E, K, Read, Transcript, VerifierError, keccak_hash};
-use whir::verify_whir;
+use whir::{Weight, verify_whir};
 
 /// The degree of `E` over `K`, in words per element.
 pub const EXT_DEG: usize = size_of::<E>() / size_of::<K>();
@@ -140,13 +140,77 @@ pub fn verify(claim: &PcsClaim, proof: &[u8]) -> bool {
 /// The first check that fails.
 #[doc(hidden)]
 pub fn verify_at_rate(claim: &PcsClaim, log_inv_rate: usize, proof: &[u8]) -> Result<Read, VerifierError> {
-    let n = claim.n();
+    let seed = keccak_hash(&claim.encode());
+    let weight = |r: &[E]| verifier::eq_eval(&claim.point, r);
+    verify_claim(
+        &claim.commitment,
+        claim.n(),
+        log_inv_rate,
+        seed,
+        (&weight, claim.value),
+        proof,
+    )
+}
+
+/// The hash that seeds the opening transcript of a weighted claim, whose weight `binding` fixes.
+///
+/// ```text
+/// "leanPCS-weighted" || VERSION || n || commitment || binding (32 bytes) || value (1 element of E)
+/// ```
+///
+/// The tag's first byte is not [`VERSION`], so these bytes are never a point claim's.
+#[doc(hidden)]
+pub fn weighted_seed(commitment: &Commitment, n: usize, binding: [u8; 32], value: E) -> Digest {
+    let bytes = |x: &E| x.to_bytes().into_iter().rev();
+    let mut encoded = [&b"leanPCS-weighted"[..], &[VERSION, n as u8], &commitment.root.0].concat();
+    encoded.extend(commitment.ood.iter().flat_map(bytes));
+    encoded.extend(binding);
+    encoded.extend(bytes(&value));
+    keccak_hash(&encoded)
+}
+
+/// Verifies that `proof` opens `value = sum_i w_i word_i` on `2^n` words committed at the rate `2^-log_inv_rate`, with
+/// `weight` the multilinear extension of `w` in the variables of the word index, bit 0 first. `binding` must fix `w`.
+///
+/// # Errors
+///
+/// The first check that fails.
+#[doc(hidden)]
+pub fn verify_weighted_at_rate(
+    commitment: &Commitment,
+    n: usize,
+    log_inv_rate: usize,
+    weight: &dyn Fn(&[E]) -> E,
+    value: E,
+    binding: [u8; 32],
+    proof: &[u8],
+) -> Result<Read, VerifierError> {
+    let seed = weighted_seed(commitment, n, binding, value);
+    verify_claim(commitment, n, log_inv_rate, seed, (weight, value), proof)
+}
+
+/// Verifies the opening of the main claim and the commitment's two evaluations, the transcript seeded by `seed`.
+fn verify_claim(
+    commitment: &Commitment,
+    n: usize,
+    log_inv_rate: usize,
+    seed: Digest,
+    main: (Weight, E),
+    proof: &[u8],
+) -> Result<Read, VerifierError> {
     let levels = zk_levels(n, log_inv_rate).ok_or(VerifierError::WhirShape)?;
-    let root = claim.commitment.root;
-    let [ood_0, ood_1] = claim.commitment.ood;
-    let [z_0, z_1] = ood_points(n as u8, &root);
-    let mut transcript = Transcript::new(proof, keccak_hash(&claim.encode()), Digest([0; 32]), true);
-    let claims = [(claim.point.clone(), claim.value), (z_0, ood_0), (z_1, ood_1)];
-    verify_whir(&mut transcript, &levels, root, claims)?;
+    let [ood_0, ood_1] = commitment.ood;
+    let [z_0, z_1] = ood_points(n as u8, &commitment.root);
+    let (eq_0, eq_1) = (
+        |r: &[E]| verifier::eq_eval(&z_0, r),
+        |r: &[E]| verifier::eq_eval(&z_1, r),
+    );
+    let mut transcript = Transcript::new(proof, seed, Digest([0; 32]), true);
+    verify_whir(
+        &mut transcript,
+        &levels,
+        commitment.root,
+        [main, (&eq_0, ood_0), (&eq_1, ood_1)],
+    )?;
     transcript.finish()
 }

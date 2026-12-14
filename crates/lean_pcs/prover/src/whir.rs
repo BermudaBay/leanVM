@@ -269,9 +269,25 @@ fn main_weight(points: [&[F192]; 3], weight: [F192; 3]) -> Vec<F192> {
     out
 }
 
-/// Folds level 0 from the three evaluations of each lane (steps 1 to 3), at the caller's point and at the commitment's
-/// two points. Each `eq` of the main weight splits at the lane bits, so only [`fold_lanes`] reads the main cells.
-fn first_rounds(ps: &mut ProverState, committed: &Committed, point: &[F192], lane_values: &[F192]) -> Folded {
+/// The caller's claim on the words.
+pub(crate) enum Main<'a> {
+    /// A point and each level-0 lane's value at its main coordinates.
+    Point(&'a [F192], &'a [F192]),
+    /// A dense weight, entry `i` on word `i`.
+    Weight(&'a [F192]),
+}
+
+/// Folds level 0 from the caller's claim and the commitment's two evaluations (steps 1 to 3).
+fn first_rounds(ps: &mut ProverState, committed: &Committed, main: &Main) -> Folded {
+    match *main {
+        Main::Point(point, lane_values) => point_rounds(ps, committed, point, lane_values),
+        Main::Weight(weight) => weighted_rounds(ps, committed, weight),
+    }
+}
+
+/// Folds level 0 from the three evaluations of each lane, at the caller's point and at the commitment's two points.
+/// Each `eq` of the main weight splits at the lane bits, so only [`fold_lanes`] reads the main cells.
+fn point_rounds(ps: &mut ProverState, committed: &Committed, point: &[F192], lane_values: &[F192]) -> Folded {
     let level = &committed.levels[0];
     let (fold, lanes, seed_mask) = (level.fold, 1 << level.fold, &committed.seed_mask);
     let [z_0, z_1] = ood_points((level.main_vars + fold) as u8, &committed.commitment.root)
@@ -305,6 +321,36 @@ fn first_rounds(ps: &mut ProverState, committed: &Committed, point: &[F192], lan
             .chain(std::iter::repeat_n(F192::ZERO, level.seeds()))
             .chain(weight[3..].iter().copied())
             .collect(),
+    }
+}
+
+/// Folds level 0 with the dense weight `epsilon weight + epsilon^2 eq(z_0, .) + epsilon^3 eq(z_1, .)` on the words, as
+/// [`level_rounds`] folds a later level. A dense weight need not split at the lane bits.
+fn weighted_rounds(ps: &mut ProverState, committed: &Committed, weight: &[F192]) -> Folded {
+    let level = &committed.levels[0];
+    let (lanes, seed_mask) = (1 << level.fold, &committed.seed_mask);
+    let (mask_weights, epsilon) = mask_sum(ps, level, &seed_mask[level.seeds() * lanes..]);
+    let scales = powers(epsilon, 4);
+    let n = level.main_vars + level.fold;
+    let lo = n / 2;
+    let eqs = ood_points(n as u8, &committed.commitment.root).map(|z| {
+        let z: Vec<F192> = z.into_iter().map(F192::from).collect();
+        (eq_table(&z[..lo]), eq_table(&z[lo..]))
+    });
+    let mut w = parallel::map_collect(weight.len(), |i| {
+        let ood = |(low, high): &(Vec<F192>, Vec<F192>)| low[i % low.len()] * high[i >> lo];
+        scales[1] * weight[i] + scales[2] * ood(&eqs[0]) + scales[3] * ood(&eqs[1])
+    });
+    w.extend(std::iter::repeat_n(F192::ZERO, level.seeds() * lanes).chain(mask_weights));
+    let words = committed.words.iter().chain(seed_mask);
+    let mut dense = Dense {
+        f: words.map(|&word| F192::from(word)).collect(),
+        w,
+    };
+    fold_rounds(ps, &mut dense, 0, level.fold);
+    Folded {
+        lane: dense.f,
+        weight: dense.w,
     }
 }
 
@@ -430,17 +476,10 @@ fn base_case(ps: &mut ProverState, level: &ZkLevel, folded: Folded, oracle: &Ora
     product_sumcheck(ps, weight, main, 1, F192::ONE);
 }
 
-/// Runs the levels up to the last level's rounds on the three evaluation claims, batched by `epsilon`, starting with
-/// each lane's value at the main coordinates of the caller's point. Returns the last level's folded lane and oracle.
-fn fold_levels(
-    ps: &mut ProverState,
-    committed: &Committed,
-    point: &[F192],
-    lane_values: &[F192],
-    rng: &mut impl CryptoRng,
-) -> (Folded, Oracle) {
-    let mut folded =
-        tracing::info_span!("Level", level = 0).in_scope(|| first_rounds(ps, committed, point, lane_values));
+/// Runs the levels up to the last level's rounds on the caller's claim and the commitment's two, batched by `epsilon`.
+/// Returns the last level's folded lane and oracle.
+fn fold_levels(ps: &mut ProverState, committed: &Committed, main: &Main, rng: &mut impl CryptoRng) -> (Folded, Oracle) {
+    let mut folded = tracing::info_span!("Level", level = 0).in_scope(|| first_rounds(ps, committed, main));
     let mut oracle = None;
     for (i, pair) in committed.levels.windows(2).enumerate() {
         let (level, next) = (&pair[0], &pair[1]);
@@ -461,15 +500,9 @@ fn fold_levels(
     (folded, oracle.expect("two levels"))
 }
 
-/// Opens the caller's evaluation claim and the commitment's two in one proof.
-pub(crate) fn open(
-    ps: &mut ProverState,
-    committed: &Committed,
-    point: &[F192],
-    lane_values: &[F192],
-    rng: &mut impl CryptoRng,
-) {
-    let (folded, oracle) = fold_levels(ps, committed, point, lane_values, rng);
+/// Opens the caller's claim and the commitment's two in one proof.
+pub(crate) fn open(ps: &mut ProverState, committed: &Committed, main: &Main, rng: &mut impl CryptoRng) {
+    let (folded, oracle) = fold_levels(ps, committed, main, rng);
     base_case(ps, &committed.levels[committed.levels.len() - 1], folded, &oracle);
 }
 
@@ -502,7 +535,7 @@ mod tests {
                 value: E::from(value),
             };
             let mut ps = ProverState::new(keccak_hash(&claim.encode()).words(), [0; 4]);
-            let (mut folded, oracle) = fold_levels(&mut ps, &committed, &point, &lane_values, &mut rng);
+            let (mut folded, oracle) = fold_levels(&mut ps, &committed, &Main::Point(&point, &lane_values), &mut rng);
             folded.lane[cell] += F192::ONE;
             base_case(&mut ps, last, folded, &oracle);
             assert_eq!(verify_at_rate(&claim, LOG_INV_RATE, &ps.into_proof()), Err(error));
