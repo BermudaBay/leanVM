@@ -1,12 +1,13 @@
 use lean_pcs_verifier::{
     Commitment, EXT_BYTES, LOG_INV_RATE, PcsClaim, VERSION, ladder, ood_points, verify, verify_at_rate,
+    verify_weighted_at_rate,
 };
 use primitives::field::{F64, F192};
 use rand::{SeedableRng, rngs::StdRng};
-use verifier::{Digest, E, VerifierError};
+use verifier::{Digest, E, VerifierError, eq_eval, eq_kernel, multilinear_eval};
 
 use crate::whir::Uniform;
-use crate::{Committed, commit, commit_at_rate, open};
+use crate::{Committed, commit, commit_at_rate, open, open_weighted_at_rate};
 
 /// The shapes `(n, log_inv_rate)` of the first folds 4, 5 and 6, at each rate exponent.
 #[rustfmt::skip]
@@ -185,5 +186,65 @@ fn the_bytes_are_pinned() {
         let (claim, proof) = prove(shape, 0x5EED);
         assert_eq!(hex(&claim.encode()), claim_hash, "claim, shape {shape:?}");
         assert_eq!(hex(&proof), proof_hash, "proof, shape {shape:?}");
+    }
+}
+
+/// A weighted opening at a random dense weight on random words, with its commitment and binding.
+fn prove_weighted((n, log_inv_rate): (usize, usize), seed: u64) -> (Commitment, Vec<E>, [u8; 32], E, Vec<u8>) {
+    let mut rng = StdRng::seed_from_u64(seed);
+    let committed = commit_at_rate(words(n, &mut rng), log_inv_rate, &mut rng);
+    let commitment = committed.commitment();
+    let weight = point(1 << n, &mut rng);
+    let binding = [seed as u8; 32];
+    let (value, proof) = open_weighted_at_rate(committed, &weight, binding, &mut rng);
+    (commitment, weight, binding, value, proof)
+}
+
+/// The weight `eq(point, .)` as a dense table opens the point claim's value.
+#[test]
+fn an_eq_weight_opens_the_point_value() {
+    let open_both = |seed| {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let committed = commit(words(16, &mut rng), &mut rng);
+        (committed, point(16, &mut rng), rng)
+    };
+    let (committed, at, mut rng) = open_both(9);
+    let (claim, _) = open(committed, &at, &mut rng);
+    let (committed, at, mut rng) = open_both(9);
+    let (value, proof) = open_weighted_at_rate(committed, &eq_kernel(&at), [1; 32], &mut rng);
+    assert_eq!(value, claim.value);
+    let weight = |r: &[E]| eq_eval(&at, r);
+    let verified = verify_weighted_at_rate(&claim.commitment, 16, LOG_INV_RATE, &weight, value, [1; 32], &proof);
+    assert!(verified.is_ok());
+}
+
+#[test]
+fn a_dense_weight_opening_verifies() {
+    for log_inv_rate in 1..=4 {
+        let (commitment, weight, binding, value, proof) = prove_weighted((16, log_inv_rate), log_inv_rate as u64);
+        let mle = |r: &[E]| multilinear_eval(&weight, r).unwrap();
+        let verified = verify_weighted_at_rate(&commitment, 16, log_inv_rate, &mle, value, binding, &proof);
+        assert!(verified.is_ok(), "rate {log_inv_rate}");
+    }
+}
+
+/// A wrong value, binding or weight, or a changed proof byte, is rejected.
+#[test]
+fn a_false_weighted_opening_is_rejected() {
+    let (commitment, weight, binding, value, proof) = prove_weighted((16, LOG_INV_RATE), 5);
+    let mle = |r: &[E]| multilinear_eval(&weight, r).unwrap();
+    let other = |r: &[E]| mle(r) + r[0];
+    let mut changed = proof.clone();
+    changed[proof.len() / 2] ^= 1;
+    type Case<'a> = (&'a str, &'a dyn Fn(&[E]) -> E, E, [u8; 32], &'a [u8]);
+    let cases: [Case; 4] = [
+        ("a wrong value", &mle, value + E::ONE, binding, &proof),
+        ("a wrong binding", &mle, value, [0xFF; 32], &proof),
+        ("another weight", &other, value, binding, &proof),
+        ("a changed byte", &mle, value, binding, &changed),
+    ];
+    for (name, weight, value, binding, proof) in cases {
+        let verified = verify_weighted_at_rate(&commitment, 16, LOG_INV_RATE, weight, value, binding, proof);
+        assert!(verified.is_err(), "{name}");
     }
 }
