@@ -11,3 +11,9 @@ workspace = true
 [dependencies]
 lean_pcs_verifier = { path = "../lean_pcs/verifier" }
 verifier.workspace = true
+
+[dev-dependencies]
+experimental_lean_vm_core = { path = "../experimental_prover/lean_vm_core" }
+experimental_primitives = { path = "../experimental_prover/primitives" }
+isa.workspace = true
+zkdsl_compiler.workspace = true

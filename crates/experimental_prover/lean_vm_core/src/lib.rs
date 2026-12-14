@@ -28,6 +28,7 @@ mod prover;
 pub mod tables;
 pub mod transcript;
 mod witness;
+pub mod zk;
 
 pub use prover::ExperimentalProver;
 
