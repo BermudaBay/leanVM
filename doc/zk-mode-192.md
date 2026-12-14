@@ -54,8 +54,9 @@ shape that does not depend on it.
 
 ### 2.2 The stack commitment (stage 1, leanPCS)
 
-The zk stack is the plain stack with `MASK_WORDS = 16` uniform `K` words appended after the last placed word. If the
-plain stack has fewer free words, `stack_log` grows by one.
+The zk stack is the plain stack with `MASK_WORDS = 16` uniform `K` words at the first 16-aligned word past every
+placement's window. If the plain stack has no room there, `stack_log` grows by one, the masks go at `2^stack_log`
+and every plain claim's weight is multiplied by `1 + x_top` (`leanvm_zk::zk_stack`).
 
 The prover commits it with leanPCS at the proof's rate (`lean_pcs_prover::commit_at_rate`). The commitment is the root
 and two OOD answers, `f(z^(0))` and `f(z^(1))`, at points the root fixes. The transcript absorbs the root and both
@@ -154,8 +155,9 @@ with a public value. It is opened with leanPCS's weighted opening, which hides t
 proof = leanVM transcript || stack opening || key opening
 ```
 
-Each opening is a leanPCS proof, preceded by its length as a little-endian word. The leanVM transcript is read with
-the plain front and back cursors.
+Each opening is a leanPCS weighted opening whose transcript starts from a 32-byte binding, a challenge of the walk.
+The proof's last 16 bytes are the two openings' lengths, little-endian `u64`s (`leanvm_zk::split`). The walk is read
+with the plain front and back cursors.
 
 ## 3. Soundness
 
@@ -244,6 +246,20 @@ The zk verifier does the plain verifier's work over `Sym`, plus:
 On trilitech's line, zk native verification cost 1.9x to 2.5x plain. The step-2 Stwo circuit is linear in Keccak
 permutations and `E` multiplications, so nubia projects step 2's cost on zk proofs from the zk verifier's operation
 counts before building the circuit.
+
+Measured on this branch (the `chain` fixture at 131,072 steps, `log_mem` 22, `stack_log` 27, rate 1/16, 16 threads):
+
+| | plain | zk | ratio |
+|---|---:|---:|---:|
+| verifier Keccak permutations | 4,080 | 5,843 | 1.43 |
+| verifier `E` multiplications | 84,897 | 145,878 | 1.72 |
+| native verify | 5.9 ms | 10.3 ms | 1.7-1.9 |
+| proof bytes (walk, stack, keys) | 197,936 | 282,080 (68,872, 147,000, 66,192) | 1.43 |
+| prove | 9.3 s | 19.3 s | 2.1 |
+
+The 16,384-step fixture gives the same ratios. The record has 2,291 hidden scalars, 536 auxiliary values and 578
+rows. Most of the zk prover's extra time is leanPCS's: its commitment encodes every lane, and its weighted opening
+folds the dense weight over the whole stack, where the plain PCS folds a structured one.
 
 ## References
 
