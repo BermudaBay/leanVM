@@ -148,7 +148,7 @@ impl E {
     }
 
     /// `self^(2^64)`: K is fixed, and y maps to y^2.
-    fn frobenius(self) -> Self {
+    pub(crate) fn frobenius(self) -> Self {
         Self::new(self.c0, self.c2, self.c1 ^ self.c2)
     }
 
