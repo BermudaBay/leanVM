@@ -15,6 +15,11 @@ pcs = { package = "experimental_pcs", path = "../pcs" }
 keccak_gkr = { package = "experimental_keccak_gkr", path = "../keccak_gkr" }
 verifier.workspace = true
 tracing.workspace = true
+lean_pcs_prover = { path = "../../lean_pcs/prover" }
+lean_pcs_verifier = { path = "../../lean_pcs/verifier" }
+leanvm_zk = { path = "../../zk" }
+rand.workspace = true
+stable_primitives = { path = "../../stable_prover/primitives" }
 
 [dev-dependencies]
 primitives = { package = "experimental_primitives", path = "../primitives", features = ["test-util"] }
