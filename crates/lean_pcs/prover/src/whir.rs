@@ -20,6 +20,8 @@ use crate::kit::{
     sample_queries,
 };
 
+pub(crate) mod terms;
+
 /// A field whose elements the prover draws uniformly, `K` for the coins of `commit` and `E` for those of `open`.
 pub(crate) trait Uniform: Copy + Add<Output = Self> {
     fn uniform(rng: &mut impl CryptoRng) -> Self;
@@ -256,13 +258,13 @@ fn fold_initial_lanes(level: &Level, words: &[F64], seed_mask: &[F64], eqs: &[F1
 }
 
 /// The prover's state before the rounds of a level: its oracle and its lanes with their weight.
-struct WhirState {
+struct WhirState<'a> {
     oracle: Oracle,
-    lanes: Lanes,
+    lanes: Lanes<'a>,
 }
 
 /// The lanes that the rounds of a level fold, and what their weight needs.
-enum Lanes {
+enum Lanes<'a> {
     /// Level 0: the committed words and the seed and mask cells, the three points, and the evaluations of each lane at
     /// the main coordinates of each point.
     Initial {
@@ -271,11 +273,24 @@ enum Lanes {
         points: [Vec<F192>; 3],
         lane_evals: [Vec<F192>; 3],
     },
+    /// Level 0 of a weighted opening on a dense weight.
+    Weighted(Weighted),
+    /// Level 0 of a weighted opening whose weight is a sum of window terms.
+    Terms(terms::TermLanes<'a>),
     /// Level `i >= 1`: the cells of its lanes and the weight on the cells of its message.
     Next { lanes: Vec<F192>, weight: Vec<F192> },
 }
 
-impl Lanes {
+/// Level 0 of a weighted opening: the committed words and the seed and mask cells, the commitment's two out-of-domain
+/// points, and the dense weight on the words.
+struct Weighted {
+    words: Vec<F64>,
+    seed_mask: Vec<F64>,
+    ood: [Vec<F192>; 2],
+    weight: Vec<F192>,
+}
+
+impl Lanes<'_> {
     /// The mask weights `sl_U(u, m)` of `level` and the mask sum `mu~ = sum_u <sl_U(u, m), s_u>`, `s_u` the mask cells
     /// of lane `u`.
     fn mask_sum(&self, level: &Level) -> (Vec<F192>, F192) {
@@ -287,7 +302,9 @@ impl Lanes {
         // The mask cells follow the seed cells, and at a later level the seed cells follow the main cells.
         let seeds = level.seed_len() << level.fold;
         let mask_sum = match self {
-            Self::Initial { seed_mask, .. } => (mask_weights.iter().zip(&seed_mask[seeds..]))
+            Self::Initial { seed_mask, .. }
+            | Self::Weighted(Weighted { seed_mask, .. })
+            | Self::Terms(terms::TermLanes { seed_mask, .. }) => (mask_weights.iter().zip(&seed_mask[seeds..]))
                 .map(|(&weight, &cell)| weight * F192::from(cell))
                 .sum(),
             Self::Next { lanes: cells, .. } => dot(
@@ -356,6 +373,8 @@ fn sumcheck_rounds(
                 folded_weight,
             )
         }
+        Lanes::Weighted(lanes) => weighted_rounds(ps, level, mask_weights, epsilon, lanes),
+        Lanes::Terms(lanes) => terms::term_rounds(ps, level, mask_weights, epsilon, lanes),
         Lanes::Next { lanes, weight } => {
             let (main, seeds) = (1 << (level.main_vars + fold), level.seed_len() << fold);
             let mut weights = parallel::map_collect(weight.len(), |k| epsilon * weight[k]);
@@ -373,6 +392,40 @@ fn sumcheck_rounds(
     }
 }
 
+/// Level 0's rounds on the dense weight `epsilon weight + epsilon^2 eq(ood_0, .) + epsilon^3 eq(ood_1, .)` on the
+/// words, as a later level's: a dense weight need not split at the lane bits. Returns the folded lane and its weight.
+fn weighted_rounds(
+    ps: &mut ProverState,
+    level: &Level,
+    mask_weights: Vec<F192>,
+    epsilon: F192,
+    lanes: Weighted,
+) -> (Vec<F192>, Vec<F192>) {
+    let Weighted {
+        words,
+        seed_mask,
+        ood,
+        weight,
+    } = lanes;
+    let scales = powers(epsilon, 4);
+    let lo = ood[0].len() / 2;
+    let eqs = ood.map(|ood_point| (eq_table(&ood_point[..lo]), eq_table(&ood_point[lo..])));
+    let mut w = parallel::map_collect(weight.len(), |i| {
+        let ood = |(low, high): &(Vec<F192>, Vec<F192>)| low[i % low.len()] * high[i >> lo];
+        scales[1] * weight[i] + scales[2] * ood(&eqs[0]) + scales[3] * ood(&eqs[1])
+    });
+    drop(weight);
+    w.extend(repeat_n(F192::ZERO, level.seed_len() << level.fold).chain(mask_weights));
+    let cells = words.iter().chain(&seed_mask);
+    let mut dense = Dense {
+        f: cells.map(|&word| F192::from(word)).collect(),
+        w,
+    };
+    drop(words);
+    fold_rounds(ps, &mut dense, 0, level.fold);
+    (dense.f, dense.w)
+}
+
 /// Step 4, the code switch from `level` to `next`. The next message is the folded lane, then the pad `r_ood`. Its aux
 /// cells are `[rbar | sbar | vbar | r_ood]`, which ZOOK equation (13) orders `[vbar | sbar | rbar | r_ood]`. Returns
 /// the state of `next` before its rounds.
@@ -382,7 +435,7 @@ fn code_switch(
     next: &Level,
     folded: Folded,
     rng: &mut impl CryptoRng,
-) -> WhirState {
+) -> WhirState<'static> {
     let mut lanes = folded.lane;
     // The draws, in order: the pad, the seeds and sigma of next, then g if next is the last level.
     lanes.extend((0..level.pad_len).map(|_| F192::uniform(rng)));
@@ -484,6 +537,57 @@ pub(crate) fn prove_whir(
         points: [point, ood_0, ood_1],
         lane_evals: [lane_evals, ood_lane_evals_0, ood_lane_evals_1],
     };
+    whir_levels(ps, &levels, WhirState { oracle, lanes }, rng);
+}
+
+/// The commitment's two out-of-domain points.
+fn ood_points_of(committed: &Committed) -> [Vec<F192>; 2] {
+    let n = committed.words.len().trailing_zeros() as u8;
+    ood_points(n, &committed.commitment.root).map(|ood_point| ood_point.into_iter().map(F192::from).collect())
+}
+
+/// The WHIR opening of a weighted claim on the dense `weight` and the commitment's two out-of-domain claims.
+pub(crate) fn prove_weighted(ps: &mut ProverState, committed: Committed, weight: Vec<F192>, rng: &mut impl CryptoRng) {
+    let ood = ood_points_of(&committed);
+    let Committed {
+        levels,
+        words,
+        seed_mask,
+        oracle,
+        ..
+    } = committed;
+    let lanes = Lanes::Weighted(Weighted {
+        words,
+        seed_mask,
+        ood,
+        weight,
+    });
+    whir_levels(ps, &levels, WhirState { oracle, lanes }, rng);
+}
+
+/// [`prove_weighted`] on the weight `prepared`'s terms sum to, with the same transcript.
+pub(crate) fn prove_terms(
+    ps: &mut ProverState,
+    committed: Committed,
+    prepared: &terms::Prepared,
+    rng: &mut impl CryptoRng,
+) {
+    let ood = ood_points_of(&committed);
+    let Committed {
+        levels,
+        words,
+        seed_mask,
+        ood_lane_evals,
+        oracle,
+        ..
+    } = committed;
+    let lanes = Lanes::Terms(terms::TermLanes {
+        words,
+        seed_mask,
+        ood,
+        ood_lane_evals,
+        prepared,
+    });
     whir_levels(ps, &levels, WhirState { oracle, lanes }, rng);
 }
 
