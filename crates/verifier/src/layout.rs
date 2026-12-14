@@ -7,6 +7,7 @@ use crate::keccak::{
     INPUT_WORDS, IW_PART_LO, KeccakShape, OUTPUT_WORDS, VALUE_AT, VALUE_BYTES, output_words, value_word, window_word,
 };
 use crate::multilinear::{Placement, log2_ceil, log2_strict, stack_offsets};
+use crate::value::Value;
 use crate::whir::INITIAL_FOLDING_FACTOR;
 use crate::{VerifierError, require};
 use std::collections::BTreeMap;
@@ -43,10 +44,16 @@ impl Form {
         self.terms.iter().map(|(monomial, &c)| (&monomial[..], c))
     }
 
-    pub fn evaluate(&self, column: &[E]) -> E {
+    pub fn evaluate<V: Value>(&self, column: &[V]) -> V {
         self.terms
             .iter()
-            .map(|(monomial, &c)| monomial.iter().fold(c, |acc, &index| acc * column[index]))
+            .map(|(monomial, &c)| {
+                let mut factors = monomial.iter().map(|&index| column[index]);
+                match factors.next() {
+                    None => V::from(c),
+                    Some(first) => factors.fold(first, |acc, x| acc * x) * c,
+                }
+            })
             .sum()
     }
 }
@@ -977,7 +984,7 @@ mod tests {
         let [cond, w, b] = cols(JUMP_COLUMNS, ["v_cond", "w", "b"]);
         let (push, pull) = (t.flushes.push().last().unwrap(), t.flushes.pull().last().unwrap());
         assert_eq!(
-            (push[0].evaluate(&[]), pull[0].evaluate(&[])),
+            (push[0].evaluate::<E>(&[]), pull[0].evaluate::<E>(&[])),
             (SEP_CONSTRAINT, SEP_CONSTRAINT)
         );
         let c = E::new(0x9e37_79b9_7f4a_7c15, 0, 0);
@@ -1007,7 +1014,7 @@ mod tests {
                         form.terms.keys().all(Vec::is_empty),
                         "table {table}: slot 0 reads a column"
                     );
-                    form.evaluate(&[])
+                    form.evaluate::<E>(&[])
                 };
                 assert_eq!(separator(&push[0]), separator(&pull[0]), "table {table}");
             }
