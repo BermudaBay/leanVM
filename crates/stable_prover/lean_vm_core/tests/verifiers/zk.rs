@@ -9,7 +9,8 @@ const STEPS: usize = 2_048;
 
 fn zk_proof(steps: usize, seed: u8) -> (isa::Program, [u8; 32], Vec<u8>) {
     let (program, public_input) = chain(steps);
-    let (proof, _) = prove_zk(&program, &[], public_input, 1, &mut ZkStream::new([seed; 32])).unwrap();
+    let public_e = public_input.map(|v| lean_vm_core::cpu::to_scalar(&v));
+    let (proof, _) = prove_zk(&program, &[], public_e, 1, &mut ZkStream::new([seed; 32])).unwrap();
     let bytes = lean_vm_core::cpu::public_input_bytes(&public_input);
     (program, bytes, proof)
 }
