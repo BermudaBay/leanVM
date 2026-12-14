@@ -1074,9 +1074,6 @@ name = "stable_lean_vm_core"
 version = "0.1.0"
 dependencies = [
  "isa",
- "lean_pcs_prover",
- "lean_pcs_verifier",
- "leanvm_zk",
  "rand",
  "stable_keccak_gkr",
  "stable_parallel",
