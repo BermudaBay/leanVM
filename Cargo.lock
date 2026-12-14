@@ -532,6 +532,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean_pcs_prover"
+version = "0.1.0"
+dependencies = [
+ "fiat_shamir_prover",
+ "lean_pcs_verifier",
+ "parallel",
+ "pcs",
+ "primitives",
+ "rand",
+ "tracing",
+ "verifier",
+]
+
+[[package]]
+name = "lean_pcs_verifier"
+version = "0.1.0"
+dependencies = [
+ "verifier",
+]
+
+[[package]]
 name = "lean_sphincs"
 version = "0.1.0"
 dependencies = [
