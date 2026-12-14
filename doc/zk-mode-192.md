@@ -15,11 +15,13 @@ WHIR combiner and the two-limb field that #1160 removed.
 **Pins.**
 
 - #1179 head: `5222cf4cf9530937524c712830ad798a5ec29b9a`, rebased onto main `ee8618e28873bf00a783eeeb1c41b690ddda5469`.
-- This branch: `nubia/zk-mode-192-ee8618e`.
+- This branch: `nubia/zk-mode-192-ee8618e`; the zk prover runs on the experimental prover from
+  `nubia/zk-experimental` on.
 - #1179 is a draft and will move. Each change of its protocol needs this note's section 3 checked again.
 
 Plain proofs are unchanged byte for byte. The zk mode runs only through its own entry points (`verify_execution_zk`,
-`prove_zk`), and the plain path draws no randomness.
+`experimental_lean_vm_core::zk::prove_zk`), and the plain path draws no randomness. The zk prover reuses the experimental
+prover's witness and reductions and is not CPU-tier dispatched: a build for speed sets `-C target-cpu`.
 
 ## 1. What has to be hidden
 
