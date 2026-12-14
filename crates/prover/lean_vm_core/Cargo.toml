@@ -16,6 +16,16 @@ fiat_shamir_prover.workspace = true
 keccak_gkr.workspace = true
 verifier.workspace = true
 tracing.workspace = true
+lean_pcs_prover = { path = "../../lean_pcs/prover", optional = true }
+lean_pcs_verifier = { path = "../../lean_pcs/verifier", optional = true }
+lean_vm_zk = { path = "../../lean_vm_zk", optional = true }
+rand = { workspace = true, optional = true }
+
+[features]
+# The zk prover (`zk::prove_zk`, `doc/zk-mode-192.md`); off in the CPU tiers and the bindings.
+zk = ["dep:lean_pcs_prover", "dep:lean_pcs_verifier", "dep:lean_vm_zk", "dep:rand"]
+# Test hooks of the zk prover, never in a release.
+zk-test-hooks = ["zk"]
 
 [dev-dependencies]
 primitives = { workspace = true, features = ["test-util"] }
