@@ -1,6 +1,6 @@
 //! SHAKE256-320, the hash of leanPCS: its digests, the Merkle tree and the roots and openings of a proof.
 
-use verifier::{K, RATE, STATE_LANES, Transcript, VerifierError, keccak_f, require};
+use verifier::{E, K, RATE, STATE_LANES, Transcript, VerifierError, keccak_f, require};
 
 use crate::SECURITY_BITS;
 
@@ -58,8 +58,14 @@ fn hash_leaf(leaf: &[K]) -> Digest {
     )
 }
 
-/// Reads a root, which travels as two scalars: its first three words, then its last two and a zero word.
-pub(crate) fn next_root(transcript: &mut Transcript) -> Result<Digest, VerifierError> {
+/// The two scalars a root travels as: its first three words, then its last two and a zero word.
+pub fn root_scalars(root: &Digest) -> [E; 2] {
+    let [w0, w1, w2, w3, w4] = root.words();
+    [E::new(w0, w1, w2), E::new(w3, w4, 0)]
+}
+
+/// Reads a root, which travels as the two scalars of [`root_scalars`].
+pub fn next_root(transcript: &mut Transcript) -> Result<Digest, VerifierError> {
     let (low, high) = (transcript.next_scalar()?, transcript.next_scalar()?);
     require(high.c2 == 0, VerifierError::MerkleRootMismatch)?;
     let words = [low.c0, low.c1, low.c2, high.c0, high.c1].map(u64::to_le_bytes);

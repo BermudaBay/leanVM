@@ -225,14 +225,15 @@ impl<const N: usize> MerkleTree<N> {
 }
 
 /// The sumcheck of `scale * sum of a * b` over the row index, rows of `width`, its lowest variable first, down to one
-/// row of each: returns those rows and the point. A round sends its constant and `X^2` coefficients; the running claim
-/// fixes the linear one.
+/// row of each: returns those rows and the point. A round sends its constant and `X^2` coefficients, the running claim
+/// fixing the linear one, then grinds `bits` before its challenge.
 pub(crate) fn product_sumcheck(
     ps: &mut ProverState,
     mut a: Vec<F192>,
     mut b: Vec<F192>,
     width: usize,
     scale: F192,
+    bits: u32,
 ) -> (Vec<F192>, Vec<F192>, Vec<F192>) {
     let fold = |t: &[F192], r: F192| -> Vec<F192> {
         t.chunks_exact(2 * width)
@@ -249,6 +250,7 @@ pub(crate) fn product_sumcheck(
             }
         }
         ps.add_round_poly(&[scale * zero, F192::ZERO, scale * infinity], false);
+        grind(ps, bits);
         let challenge = ps.sample();
         point.push(challenge);
         a = fold(&a, challenge);
