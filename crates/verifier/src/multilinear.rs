@@ -1,19 +1,26 @@
 //! Multilinear and stacking helpers.
 
 use crate::field::{E, Scaled};
+use crate::value::Value;
 use crate::{VerifierError, require};
 
-/// `eq(i, point)` for every index `i`, LSB-first, at one product per entry: `v * (1 + r) = v + v * r`.
+/// `eq(i, point)` for every index `i`, LSB-first, at one product per entry: `v * (1 + r) = v + v * r`. While loops,
+/// for the extraction (`formal/Proofs/lean_vm/scripts/aeneas`).
 pub fn eq_kernel(point: &[E]) -> Vec<E> {
     let mut out = vec![E::ZERO; 1 << point.len()];
     out[0] = E::ONE;
-    for (k, &r) in point.iter().enumerate() {
-        let (low, high) = out[..2 << k].split_at_mut(1 << k);
-        let scale = Scaler::new(r, low.len());
-        for (v, h) in low.iter_mut().zip(high) {
-            *h = scale.mul(*v);
-            *v += *h;
+    let mut k = 0;
+    while k < point.len() {
+        let half = 1 << k;
+        let scale = Scaler::new(point[k], half);
+        let mut v = 0;
+        while v < half {
+            let h = scale.mul(out[v]);
+            out[half + v] = h;
+            out[v] += h;
+            v += 1;
         }
+        k += 1;
     }
     out
 }
@@ -76,13 +83,29 @@ pub fn eq_eval(left: &[E], right: &[E]) -> E {
     result
 }
 
-pub fn dot(left: &[E], right: &[E]) -> E {
+pub fn dot<V: Value>(left: &[E], right: &[V]) -> V {
     assert_eq!(left.len(), right.len());
-    let mut result = E::ZERO;
+    let mut result = V::from(E::ZERO);
     for (&x, &y) in left.iter().zip(right) {
-        result += x * y;
+        result += y * x;
     }
     result
+}
+
+/// [`multilinear_eval`] of values.
+pub fn mle_eval<V: Value>(mle: &[V], point: &[E]) -> Result<V, VerifierError> {
+    require(
+        point.len() < 64 && mle.len() == 1 << point.len(),
+        VerifierError::MultilinearSize,
+    )?;
+    let mut cur = mle.to_vec();
+    for &r in point {
+        for i in 0..cur.len() / 2 {
+            cur[i] = cur[2 * i] + (cur[2 * i] + cur[2 * i + 1]) * r;
+        }
+        cur.truncate(cur.len() / 2);
+    }
+    Ok(cur[0])
 }
 
 /// `pad_n(point)`, the multilinear extension of `[z >= n]`, `n <= 2^len(point)` (lemma lem:suffix).
@@ -106,8 +129,11 @@ pub fn index_mle(point: &[E]) -> E {
 }
 
 /// A polynomial at `point`, by Horner over its coefficients, constant first.
-pub fn poly_eval(coefficients: &[E], point: E) -> E {
-    coefficients.iter().rev().fold(E::ZERO, |acc, &c| acc * point + c)
+pub fn poly_eval<V: Value>(coefficients: &[V], point: E) -> V {
+    coefficients
+        .iter()
+        .rev()
+        .fold(V::from(E::ZERO), |acc, &c| acc * point + c)
 }
 
 /// Where something sits in the stacked cube: a claim's point fills the low `variables` coordinates, the bits of `index` fixing the rest.
@@ -145,4 +171,27 @@ pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {
 
 fn selector_point(selector: u64, length: usize) -> Vec<E> {
     (0..length).map(|bit| E::new(selector >> bit & 1, 0, 0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::field::random_e;
+
+    /// The table is `eq(i, point)`'s product, past the `Scaled` threshold too.
+    #[test]
+    fn eq_kernel_is_the_product() {
+        let mut random = random_e(5);
+        for len in [0, 1, 3, 10] {
+            let point: Vec<E> = (0..len).map(|_| random()).collect();
+            let table = eq_kernel(&point);
+            assert_eq!(table.len(), 1 << len);
+            for (i, &t) in table.iter().enumerate() {
+                let product = (0..len).fold(E::ONE, |acc, k| {
+                    acc * if (i >> k) & 1 == 1 { point[k] } else { E::ONE + point[k] }
+                });
+                assert_eq!(t, product);
+            }
+        }
+    }
 }
