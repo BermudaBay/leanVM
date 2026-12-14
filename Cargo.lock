@@ -875,6 +875,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "leanvm_zk"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "lean_pcs_verifier",
+ "verifier",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.186"
 source = "registry+https://github.com/rust-lang/crates.io-index"
