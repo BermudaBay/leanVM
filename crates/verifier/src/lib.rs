@@ -96,6 +96,8 @@ pub enum VerifierError {
     BytecodeShape,
     /// A zk-mode record differs from the shape its proof announces.
     ZkShape,
+    /// A zk-mode proof's challenges fail a hiding check (Lemma E or S), which its prover retries.
+    ZkHiding,
 }
 
 impl std::fmt::Display for VerifierError {
@@ -126,6 +128,7 @@ impl std::fmt::Display for VerifierError {
             Self::StackedClaims => "too many stacked claims",
             Self::BytecodeShape => "bytecode is not the encoding of a program",
             Self::ZkShape => "zk-mode record does not match its announced shape",
+            Self::ZkHiding => "zk-mode challenges fail a hiding check",
         };
         f.write_str(message)
     }
