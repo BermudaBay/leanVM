@@ -228,7 +228,9 @@ fn attempt(
     let stack_mask: Vec<u64> = (0..MASK_WORDS).map(|_| rng.next_word()).collect();
     let vector = KeyVector::draw(shape, rng);
     let key_mask: Vec<u64> = (0..MASK_WORDS).map(|_| rng.next_word()).collect();
-    let mut words: Vec<PcsWord> = w.q.iter().map(|&F64(x)| PcsWord(x)).collect();
+    // One allocation of the zk stack's size.
+    let mut words: Vec<PcsWord> = Vec::with_capacity(1 << zk_log);
+    words.extend(w.q.iter().map(|&F64(x)| PcsWord(x)));
     words.resize(1 << zk_log, PcsWord(0));
     for (j, &m) in stack_mask.iter().enumerate() {
         words[mask_at as usize + j] = PcsWord(m);
