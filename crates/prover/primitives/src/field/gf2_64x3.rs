@@ -234,6 +234,14 @@ impl From<verifier::E> for F192 {
     }
 }
 
+/// The verifier's element with this element's coefficients.
+impl From<F192> for verifier::E {
+    #[inline]
+    fn from(x: F192) -> Self {
+        Self::new(x.c0, x.c1, x.c2)
+    }
+}
+
 impl Mul for F192 {
     type Output = Self;
     #[inline]
