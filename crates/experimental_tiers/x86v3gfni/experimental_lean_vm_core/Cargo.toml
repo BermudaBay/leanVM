@@ -30,3 +30,8 @@ pcs = { package = "experimental_pcs_x86v3gfni", path = "../experimental_pcs" }
 keccak_gkr = { package = "experimental_keccak_gkr_x86v3gfni", path = "../experimental_keccak_gkr" }
 verifier = { path = "../../../verifier" }
 tracing = "0.1.26"
+lean_pcs_prover = { path = "../../../lean_pcs/prover" }
+lean_pcs_verifier = { path = "../../../lean_pcs/verifier" }
+leanvm_zk = { path = "../../../zk" }
+rand = "0.9"
+stable_primitives = { path = "../../../stable_prover/primitives" }
