@@ -27,8 +27,8 @@ pub use whir::{Level, MAX_VARIABLES, MIN_VARIABLES, ladder};
 #[doc(hidden)]
 pub use whir::{ladder_with_queries, mask_weight, to_coefficient_order};
 
-use verifier::{Digest, E, K, Read, Transcript, VerifierError, keccak_hash};
-use whir::verify_whir;
+use verifier::{Digest, E, K, Read, Transcript, VerifierError, eq_eval, keccak_hash};
+use whir::{WeightAt, verify_whir};
 
 /// The degree of `E` over `K`, in words per element.
 pub const EXT_DEG: usize = size_of::<E>() / size_of::<K>();
@@ -136,14 +136,14 @@ pub fn claim_iv(claim: &PcsClaim) -> Digest {
     keccak_hash(&claim.encode())
 }
 
-/// The evaluation claim followed by the commitment's two out-of-domain claims.
-fn input_claims(claim: &PcsClaim, ood_points: [Vec<E>; 2]) -> [(Vec<E>, E); 3] {
-    let [first_value, second_value] = claim.commitment.ood;
-    let [first, second] = ood_points;
+/// The caller's claim followed by the commitment's two out-of-domain claims.
+fn input_claims<'a>(commitment: &Commitment, n: usize, main: (WeightAt<'a>, E)) -> [(WeightAt<'a>, E); 3] {
+    let [first_value, second_value] = commitment.ood;
+    let [first, second] = ood_points(n as u8, &commitment.root);
     [
-        (claim.point.clone(), claim.value),
-        (first, first_value),
-        (second, second_value),
+        main,
+        (Box::new(move |x| eq_eval(&first, x)), first_value),
+        (Box::new(move |x| eq_eval(&second, x)), second_value),
     ]
 }
 
@@ -154,19 +154,68 @@ fn input_claims(claim: &PcsClaim, ood_points: [Vec<E>; 2]) -> [(Vec<E>, E); 3] {
 /// Returns the error of the first check that fails.
 #[doc(hidden)]
 pub fn verify_at_rate(claim: &PcsClaim, log_inv_rate: usize, proof: &[u8]) -> Result<Read, VerifierError> {
-    let levels = ladder(claim.n(), log_inv_rate).ok_or(VerifierError::WhirShape)?;
-    let ood_points = ood_points(claim.n() as u8, &claim.commitment.root);
-    let mut transcript = Transcript::new(proof, claim_iv(claim), Digest([0; 32]), true);
-    verify_whir(
-        &mut transcript,
-        &levels,
-        claim.commitment.root,
-        input_claims(claim, ood_points),
-    )?;
-    transcript.finish()
+    let point = claim.point.clone();
+    let main: (WeightAt, E) = (Box::new(move |x| eq_eval(&point, x)), claim.value);
+    verify_claim(&claim.commitment, claim.n(), log_inv_rate, claim_iv(claim), main, proof)
 }
 
 /// Verifies the opening of `claim` at the rate of [`VERSION`].
 pub fn verify(claim: &PcsClaim, proof: &[u8]) -> bool {
     verify_at_rate(claim, LOG_INV_RATE, proof).is_ok()
+}
+
+/// The IV of a weighted opening, whose weight `binding` fixes. The tag's first byte is not [`VERSION`], so these bytes
+/// are never a point claim's.
+///
+/// ```text
+/// "leanPCS-weighted" || VERSION || n || root || ood (2 elements of E) || binding (32 bytes) || value (1 element of E)
+/// ```
+#[doc(hidden)]
+pub fn weighted_seed(commitment: &Commitment, n: usize, binding: [u8; 32], value: E) -> Digest {
+    let mut bytes = [&b"leanPCS-weighted"[..], &[VERSION, n as u8], &commitment.root.0].concat();
+    bytes.extend(commitment.ood.iter().flat_map(|&x| element_bytes(x)));
+    bytes.extend(binding);
+    bytes.extend(element_bytes(value));
+    keccak_hash(&bytes)
+}
+
+/// Verifies that `proof` opens `value = sum_i w_i word_i` on `2^n` words committed at the rate exponent
+/// `log_inv_rate`, `weight` the multilinear extension of `w` in the bits of the word index, bit 0 first. `binding` must
+/// fix `w`.
+///
+/// # Errors
+///
+/// Returns the error of the first check that fails.
+#[doc(hidden)]
+pub fn verify_weighted_at_rate(
+    commitment: &Commitment,
+    n: usize,
+    log_inv_rate: usize,
+    weight: &dyn Fn(&[E]) -> E,
+    value: E,
+    binding: [u8; 32],
+    proof: &[u8],
+) -> Result<Read, VerifierError> {
+    let iv = weighted_seed(commitment, n, binding, value);
+    verify_claim(commitment, n, log_inv_rate, iv, (Box::new(weight), value), proof)
+}
+
+/// Verifies the opening of the caller's claim and the commitment's two, the transcript seeded by `iv`.
+fn verify_claim(
+    commitment: &Commitment,
+    n: usize,
+    log_inv_rate: usize,
+    iv: Digest,
+    main: (WeightAt, E),
+    proof: &[u8],
+) -> Result<Read, VerifierError> {
+    let levels = ladder(n, log_inv_rate).ok_or(VerifierError::WhirShape)?;
+    let mut transcript = Transcript::new(proof, iv, Digest([0; 32]), true);
+    verify_whir(
+        &mut transcript,
+        &levels,
+        commitment.root,
+        input_claims(commitment, n, main),
+    )?;
+    transcript.finish()
 }

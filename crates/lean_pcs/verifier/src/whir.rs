@@ -224,28 +224,32 @@ pub fn mask_weight(mask_len: usize, sum: E) -> Vec<E> {
     generators.iter().copied().chain(summed).collect()
 }
 
-type WeightAt = Box<dyn Fn(&[E]) -> E>;
+/// A weight's multilinear extension, evaluated at the terminal point.
+pub(crate) type WeightAt<'a> = Box<dyn Fn(&[E]) -> E + 'a>;
 
 /// A term of the running weight on the main cells.
-struct GluedClaim {
+struct GluedClaim<'a> {
     /// `epsilon^h` for input claim `h`, or `lam` or `lam^2`, times the `epsilon` of each sumcheck after it is added.
     scalar: E,
     /// The number of fold challenges sampled before the claim.
     fold_start: usize,
     /// Its weight at the terminal point from `fold_start` on.
-    weight_at: WeightAt,
+    weight_at: WeightAt<'a>,
 }
+
+/// The state of a level's rounds from its `epsilon`.
+type StateOf<'a> = Box<dyn FnOnce(E) -> WhirState<'a> + 'a>;
 
 /// The weight of the queries of a code switch on the aux cells, at the next `alphas` and `eq(alphas, .)`.
 type AuxQueryWeight = Box<dyn FnOnce(&[E], &[E]) -> Vec<E>>;
 
 /// The running claim and its weights, before or after the rounds of a level.
-struct WhirState {
+struct WhirState<'a> {
     claim: E,
     /// Every fold challenge so far.
     alphas: Vec<E>,
     /// The weight on the main cells.
-    glued: Vec<GluedClaim>,
+    glued: Vec<GluedClaim<'a>>,
     /// The weight on the cells after the main cells. Before the rounds it is on the aux cells, without the weight of
     /// the queries. After the rounds it is on the cells `[r | s | v]` of the folded lane.
     aux_weight: Vec<E>,
@@ -394,11 +398,11 @@ fn induced_aux_weight(level: &Level, whats: &[Vec<K>], query_weights: &[E], alph
 /// Steps 1 to 3: the mask sum `mu~`, the batching challenge `epsilon`, and `ell_i` sumcheck rounds on
 /// `mu~ + epsilon mu`, lowest lane bit first. The weight becomes `epsilon` times the weight folded at `alphas`, and
 /// `sl_U(alphas, m)` on the mask cells (ZOOK equation (12)). Returns `eq(alphas, .)` and the state.
-fn sumcheck_rounds(
+fn sumcheck_rounds<'a>(
     transcript: &mut Transcript,
     level: &Level,
-    state_of: Box<dyn FnOnce(E) -> WhirState>,
-) -> Result<(Vec<E>, WhirState), VerifierError> {
+    state_of: StateOf<'a>,
+) -> Result<(Vec<E>, WhirState<'a>), VerifierError> {
     let mask_sum = transcript.next_scalar()?;
     let epsilon = transcript.sample();
     let mut s = state_of(epsilon);
@@ -431,14 +435,14 @@ fn sumcheck_rounds(
 /// the lanes of leaf `x` folded by `eqs`. The out-of-domain claim and the queries are glued on the main cells.
 /// The carried cells before the pad gain their out-of-domain weight, the pad weighs `lam betas`, and the queries weigh
 /// the aux cells of the next level after its rounds.
-fn code_switch(
+fn code_switch<'a>(
     transcript: &mut Transcript,
     index: usize,
     level: &Level,
     root: Digest,
     eqs: &[E],
-    s: WhirState,
-) -> Result<(WhirState, Digest), VerifierError> {
+    s: WhirState<'a>,
+) -> Result<(WhirState<'a>, Digest), VerifierError> {
     let next_root = transcript.next_digest()?;
     let ood_point = transcript.samples(level.log_lane_len());
     let betas = transcript.samples(level.pad_len);
@@ -541,7 +545,7 @@ fn whir_levels(
     index: usize,
     levels: &[Level],
     root: Digest,
-    state_of: Box<dyn FnOnce(E) -> WhirState>,
+    state_of: StateOf,
 ) -> Result<(), VerifierError> {
     let [level, rest @ ..] = levels else {
         return Err(VerifierError::WhirNoTerminalLevel);
@@ -554,22 +558,22 @@ fn whir_levels(
     whir_levels(transcript, index + 1, rest, next_root, Box::new(|_| s))
 }
 
-/// Verifies the opening at `root` of the claims `(point_j, value_j)`, batched by the powers of level 0's `epsilon` and
-/// each glued with the weight `eq(point_j, .)`.
+/// Verifies the opening at `root` of the claims `(weight_j, value_j)`, batched by the powers of level 0's `epsilon` and
+/// each glued with its weight, `eq(point_j, .)` for a point claim.
 pub(crate) fn verify_whir(
     transcript: &mut Transcript,
     levels: &[Level],
     root: Digest,
-    claims: [(Vec<E>, E); 3],
+    claims: [(WeightAt, E); 3],
 ) -> Result<(), VerifierError> {
-    let state_of: Box<dyn FnOnce(E) -> WhirState> = Box::new(|epsilon| {
+    let state_of: StateOf = Box::new(|epsilon| {
         let scalars = powers(epsilon, claims.len());
         let values = claims.each_ref().map(|&(_, value)| value);
         let glued = (scalars.iter().zip(claims))
-            .map(|(&scalar, (point, _))| GluedClaim {
+            .map(|(&scalar, (weight_at, _))| GluedClaim {
                 scalar,
                 fold_start: 0,
-                weight_at: Box::new(move |x| eq_eval(&point, x)),
+                weight_at,
             })
             .collect();
         WhirState {
