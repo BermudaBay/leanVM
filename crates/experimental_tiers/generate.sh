@@ -25,14 +25,14 @@ gated="
 x86_64 avx2 pclmulqdq bmi2 vpclmulqdq gfni avx512f avx512bw avx512vbmi
 aarch64 aes sha3
 "
-# A copied crate, its sources under crates/, and its dependencies as `alias=crate`, or `crate`.
+# A copied crate, its sources under crates/, and its dependencies as `alias=crate`, `alias=path` under crates/, or `crate`.
 crates="
 keccak256 keccak256
 fiat_shamir_prover fiat_shamir_prover verifier keccak256
 experimental_primitives experimental_prover/primitives keccak256 parallel=experimental_parallel fiat_shamir_prover verifier
 experimental_pcs experimental_prover/pcs parallel=experimental_parallel primitives=experimental_primitives fiat_shamir=fiat_shamir_prover tracing verifier
 experimental_keccak_gkr experimental_prover/keccak_gkr parallel=experimental_parallel primitives=experimental_primitives pcs=experimental_pcs tracing verifier
-experimental_lean_vm_core experimental_prover/lean_vm_core isa parallel=experimental_parallel primitives=experimental_primitives pcs=experimental_pcs keccak_gkr=experimental_keccak_gkr verifier tracing
+experimental_lean_vm_core experimental_prover/lean_vm_core isa parallel=experimental_parallel primitives=experimental_primitives pcs=experimental_pcs keccak_gkr=experimental_keccak_gkr verifier tracing lean_pcs_prover=lean_pcs/prover lean_pcs_verifier=lean_pcs/verifier leanvm_zk=zk rand stable_primitives=stable_prover/primitives
 "
 copied=$(echo "$crates" | cut -d' ' -f1)
 
@@ -58,7 +58,7 @@ workspace() { sed -n "s/^$1 = \"\(.*\)\"$/\1/p" ../../Cargo.toml | head -n 1; }
 dependency() { # tier, alias, crate
     case "$3" in
     experimental_parallel) echo "$2 = { package = \"$3\", path = \"../../../experimental_prover/parallel\" }" ;;
-    tracing) echo "$2 = \"$(workspace tracing)\"" ;;
+    rand|tracing) echo "$2 = \"$(workspace "$3")\"" ;;
     *)
         if echo "$copied" | grep -qx "$3"; then
             echo "$2 = { package = \"$3_$1\", path = \"../$3\" }"
