@@ -14,9 +14,10 @@ WHIR combiner and the two-limb field that #1160 removed.
 
 **Pins.**
 
-- #1179 head: `5222cf4cf9530937524c712830ad798a5ec29b9a`, rebased onto main `ee8618e28873bf00a783eeeb1c41b690ddda5469`.
-- This branch: `nubia/zk-mode-192-ee8618e`; the zk prover runs on the experimental prover from
-  `nubia/zk-experimental` on.
+- #1179 head: `bc46fecb21ba3fe22090375b67f2d10ae6e26120`, rebased onto main `6f585cc9bed7f3dc04c5e01a71d1b9b287fe1058`.
+  Its rework of 2026-12-15 restructures the code of `5222cf4` (the verifier folds the queries' aux weight forward
+  instead of back) and keeps the protocol: the pinned proof bytes and the query table are unchanged.
+- This branch: `nubia/zk-lean-6f585cc-pcs2`; the zk prover runs on the experimental prover.
 - #1179 is a draft and will move. Each change of its protocol needs this note's section 3 checked again.
 
 Plain proofs are unchanged byte for byte. The zk mode runs only through its own entry points (`verify_execution_zk`,
@@ -127,7 +128,7 @@ that point: the state hash is a word of the claim the opening transcript starts 
 challenges.
 
 **leanPCS change.** #1179 opens a claim at one point: the weight is `eq(point, .)`. Its verifier uses a claim's weight
-only through its multilinear extension at the end point (`Opening::main_weight`), and its prover only through the lane
+only through its multilinear extension at the end point (`GluedClaim::weight_at`), and its prover only through the lane
 fold of the weight's table. The zk mode adds a hidden entry point, `open_weighted` / `verify_weighted`. It takes the
 dense weight table on the prover side and the weight's evaluator on the verifier side, `Fn(&[E]) -> E`, as plain
 leanVM's `evaluate_basis` does. The public claim format is unchanged.
