@@ -17,7 +17,7 @@ a sum of inputs is the sum of the transcripts (`iopTranscript_add`).
   `iopRun_whirLevels_last` and `iopRun_whirLevels_cons`, and the opened rows by `extRow_encodeNext`
   and `encodeFirst_apply`.
 * **The weights do not depend on the data**: `foldTables_fst`, and the weights that
-  `iopRun_codeSwitch` returns. The program reads the claims' points only (`iopRun_congr_claims`).
+  `iopRun_codeSwitch` returns.
 * **Additivity**: `iopRun_sum` relates the runs on `a + b`, `a` and `b` message by message
   (`RunSum`), from which `iopTranscript_add` and `iopMessages_shape` follow. Each piece of a step
   has its own lemma (`maskSum_add`, `roundCoefficients_sum`, `foldTables_snd_sum`, `oodValue_add`,
@@ -265,35 +265,16 @@ theorem iopRun_whirLevels_cons (level next : Level) (rest : List Level)
   rw [Prover.whirLevels, Script.iopRun_bind, Script.iopRun_bind]
 
 /-- The honest prover's run against fixed answers on levels with a first: the levels on the lanes
-of level `0` in `E`, with no mask lane and the weights of the claims, from the oracle of level
+of level `0` in `E`, with no mask lane and the claims' weights, from the oracle of level
 `0`. -/
-theorem iopRun_cons {n : Nat} (first : Level) (rest : List Level) (claims : List (List E × E))
+theorem iopRun_cons {n : Nat} (first : Level) (rest : List Level) (weights : List (List E))
     (answers : Answers) (input : ProverInput n) :
-    iopRun (first :: rest) claims answers input =
+    iopRun (first :: rest) weights answers input =
       ((Prover.whirLevels (first :: rest) input.coins
           ((levelLanes first input.words.toArray input.randomness).map (·.map ofK)) []
-          (inputWeights first claims)).iopRun
+          (inputWeightsWith first weights)).iopRun
         ⟨[encodeFirst first (levelLanes first input.words.toArray input.randomness)],
           answers.challenges, answers.openings, []⟩).2 := rfl
-
-/-- **The claim weights depend on the claims' points only.** -/
-theorem inputWeights_congr (level : Level) {claims claims' : List (List E × E)}
-    (h : claims.map (·.1) = claims'.map (·.1)) :
-    inputWeights level claims = inputWeights level claims' := by
-  have h₁ : claims.length = claims'.length := by simpa using congrArg List.length h
-  have h₂ : claims.map (fun claim ↦ eqKernel claim.1) =
-      claims'.map (fun claim ↦ eqKernel claim.1) := by
-    simpa [List.map_map, Function.comp_def] using congrArg (List.map eqKernel) h
-  funext epsilon
-  simp only [inputWeights, h₁, h₂]
-
-/-- **The honest prover's run depends on the claims' points only**, not on their values. -/
-theorem iopRun_congr_claims {n : Nat} (levels : List Level) {claims claims' : List (List E × E)}
-    (h : claims.map (·.1) = claims'.map (·.1)) (answers : Answers) (input : ProverInput n) :
-    iopRun levels claims answers input = iopRun levels claims' answers input := by
-  cases levels with
-  | nil => rfl
-  | cons first rest => rw [iopRun_cons, iopRun_cons, inputWeights_congr first h]
 
 /-- The openings of the verifier's program at the last level: one, at the query positions of
 the base case. -/
@@ -1092,11 +1073,11 @@ theorem ProverInput.add_cancel {n : Nat} {levels : List Level} {a b : ProverInpu
 
 /-- **The run on a sum of inputs is the sum of the runs**, message by message and matrix by
 matrix, for inputs of the lengths of the levels. -/
-theorem iopRun_sum {n : Nat} (levels : List Level) (claims : List (List E × E))
+theorem iopRun_sum {n : Nat} (levels : List Level) (weights : List (List E))
     (answers : Answers) {a b : ProverInput n} (ha : a.WellFormed levels)
     (hb : b.WellFormed levels) :
-    RunSum (iopRun levels claims answers (a + b)) (iopRun levels claims answers a)
-      (iopRun levels claims answers b) := by
+    RunSum (iopRun levels weights answers (a + b)) (iopRun levels weights answers a)
+      (iopRun levels weights answers b) := by
   cases levels with
   | nil => exact ⟨.nil, rfl, rfl, rfl, rfl, .nil⟩
   | cons first rest =>
@@ -1142,21 +1123,21 @@ theorem transcriptOf_add {ms ma mb : List Message} (h : Forall₃ MessageSum ms 
 
 /-- **The honest prover's transcript is additive**: against fixed answers, the transcript of a sum
 of inputs of the lengths of the levels is the sum of their transcripts. -/
-theorem iopTranscript_add {n : Nat} (levels : List Level) (claims : List (List E × E))
+theorem iopTranscript_add {n : Nat} (levels : List Level) (weights : List (List E))
     (answers : Answers) {a b : ProverInput n} (ha : a.WellFormed levels)
     (hb : b.WellFormed levels) :
-    iopTranscript levels claims answers (a + b) =
-      iopTranscript levels claims answers a + iopTranscript levels claims answers b :=
-  transcriptOf_add (iopRun_sum levels claims answers ha hb).messages
+    iopTranscript levels weights answers (a + b) =
+      iopTranscript levels weights answers a + iopTranscript levels weights answers b :=
+  transcriptOf_add (iopRun_sum levels weights answers ha hb).messages
 
 /-- **The shapes of the honest prover's messages do not depend on the inputs**, for inputs of the
 lengths of the levels. -/
-theorem iopMessages_shape {n : Nat} (levels : List Level) (claims : List (List E × E))
+theorem iopMessages_shape {n : Nat} (levels : List Level) (weights : List (List E))
     (answers : Answers) {a b : ProverInput n} (ha : a.WellFormed levels)
     (hb : b.WellFormed levels) :
-    (iopMessages levels claims answers a).map Message.shape =
-      (iopMessages levels claims answers b).map Message.shape := by
-  exact map_shape_eq (iopRun_sum levels claims answers ha hb).messages
+    (iopMessages levels weights answers a).map Message.shape =
+      (iopMessages levels weights answers b).map Message.shape := by
+  exact map_shape_eq (iopRun_sum levels weights answers ha hb).messages
 
 /-- A message is its shape and its entry. -/
 theorem Message.ext_entry {m m' : Message} (hs : m.shape = m'.shape) (he : m.entry = m'.entry) :
@@ -1232,30 +1213,30 @@ theorem transcriptOf_eq_zero_iff {messages : List Message} :
     | some m => simpa [transcriptOf, hi] using h m (List.mem_of_getElem? hi)
 
 /-- **The honest prover's transcript is zero if each of its messages is.** -/
-theorem iopTranscript_eq_zero_iff {n : Nat} (levels : List Level) (claims : List (List E × E))
+theorem iopTranscript_eq_zero_iff {n : Nat} (levels : List Level) (weights : List (List E))
     (answers : Answers) (input : ProverInput n) :
-    iopTranscript levels claims answers input = 0 ↔
-      ∀ m ∈ iopMessages levels claims answers input, m.entry = 0 :=
+    iopTranscript levels weights answers input = 0 ↔
+      ∀ m ∈ iopMessages levels weights answers input, m.entry = 0 :=
   transcriptOf_eq_zero_iff
 
 /-- **The honest prover's messages are its transcript**: two inputs of the lengths of the levels
 with the same transcript send the same messages. -/
 theorem iopMessages_eq_of_iopTranscript_eq {n : Nat} (levels : List Level)
-    (claims : List (List E × E)) (answers : Answers) {a b : ProverInput n}
+    (weights : List (List E)) (answers : Answers) {a b : ProverInput n}
     (ha : a.WellFormed levels) (hb : b.WellFormed levels)
-    (h : iopTranscript levels claims answers a = iopTranscript levels claims answers b) :
-    iopMessages levels claims answers a = iopMessages levels claims answers b :=
-  messages_eq_of_transcriptOf_eq (iopMessages_shape levels claims answers ha hb) h
+    (h : iopTranscript levels weights answers a = iopTranscript levels weights answers b) :
+    iopMessages levels weights answers a = iopMessages levels weights answers b :=
+  messages_eq_of_transcriptOf_eq (iopMessages_shape levels weights answers ha hb) h
 
 /-- **Adding an input whose transcript is zero changes no message**, for inputs of the lengths
 of the levels. -/
 theorem iopMessages_add_of_iopTranscript_eq_zero {n : Nat} (levels : List Level)
-    (claims : List (List E × E)) (answers : Answers) {a d : ProverInput n}
+    (weights : List (List E)) (answers : Answers) {a d : ProverInput n}
     (ha : a.WellFormed levels) (hd : d.WellFormed levels)
-    (h : iopTranscript levels claims answers d = 0) :
-    iopMessages levels claims answers (a + d) = iopMessages levels claims answers a :=
-  iopMessages_eq_of_iopTranscript_eq levels claims answers (ha.add hd) ha
-    (by rw [iopTranscript_add levels claims answers ha hd, h, add_zero])
+    (h : iopTranscript levels weights answers d = 0) :
+    iopMessages levels weights answers (a + d) = iopMessages levels weights answers a :=
+  iopMessages_eq_of_iopTranscript_eq levels weights answers (ha.add hd) ha
+    (by rw [iopTranscript_add levels weights answers ha hd, h, add_zero])
 
 end LeanPcs
 

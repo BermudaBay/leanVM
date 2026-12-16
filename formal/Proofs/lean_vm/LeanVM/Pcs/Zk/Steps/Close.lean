@@ -23,7 +23,7 @@ open scoped ENNReal
 /-- **From `H1` to `H2`** (`merkleLazy_close`): for a distinguisher of at most `Q` calls of `π`
 and `π⁻¹`, `romWorld` and the Merkle-lazy world output `true` with probabilities within
 `lazyError Q`, both ways. -/
-theorem merkleLazy_close (distinguisher : ZeroKnowledgeDistinguisher) (Q : Nat)
+theorem merkleLazy_close (distinguisher : AskDistinguisher) (Q : Nat)
     (hD : distinguisher.CallsAtMost Q) :
     Pr{let b ← romWorld distinguisher}[b = true] ≤
         Pr{let b ← hybrid2 distinguisher}[b = true] + ENNReal.ofReal (lazyError Q) ∧
@@ -36,7 +36,7 @@ theorem merkleLazy_close (distinguisher : ZeroKnowledgeDistinguisher) (Q : Nat)
 /-- **From the distinguisher's words to the simulator's** (`words_close`): for a distinguisher of
 at most `Q` calls of `π` and `π⁻¹`, `H2'` on the distinguisher's words and on the simulator's
 output `true` with probabilities within `trimError Q`, both ways. -/
-theorem words_close (distinguisher : ZeroKnowledgeDistinguisher) (Q : Nat)
+theorem words_close (distinguisher : AskDistinguisher) (Q : Nat)
     (hD : distinguisher.CallsAtMost Q) :
     Pr{let b ← hybrid2' realPick distinguisher}[b = true] ≤
         Pr{let b ← hybrid2' fakePick distinguisher}[b = true] + ENNReal.ofReal (trimError Q) ∧

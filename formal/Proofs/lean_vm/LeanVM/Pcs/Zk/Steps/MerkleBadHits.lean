@@ -31,12 +31,12 @@ open scoped ENNReal
 
 section Hits
 
-variable (levels : List Level) (claims : List (List E × E)) {n : Nat} (input : ProverInput n)
+variable (levels : List Level) (weights : List (List E)) {n : Nat} (input : ProverInput n)
 
 /-- Row `x` of matrix `i` among the matrices the honest prover commits against the answers of a
 history. -/
 def rowAlong (history : History) (i x : Nat) : List K :=
-  ((wordsAlong levels claims history input).getD i fun _ ↦ []) x
+  ((wordsAlong levels weights history input).getD i fun _ ↦ []) x
 
 /-- The commitments of a history. -/
 def commitsOf (history : History) : Nat :=
@@ -56,7 +56,7 @@ does not open. -/
 def GuessHit (history : History) (guesses : List Bytes) : Prop :=
   ∃ g ∈ guesses, ∃ i level x, levels[i]? = some level ∧ x < 2 ^ level.logDomain ∧
     OpensWell history i level ∧ x ∉ openedOf history i ∧
-    (rowAlong levels claims input history i x).flatMap K.toBytes = g
+    (rowAlong levels weights input history i x).flatMap K.toBytes = g
 
 /-- The matrices that are new at a move after a history: matrix `0` at the first move, and the
 next matrix at a commitment. -/
@@ -72,11 +72,11 @@ row of an earlier matrix. -/
 def NewHit (history : History) (q : Move Unit) (guesses : List Bytes) : Prop :=
   ∃ j ∈ newAt history q, ∃ level x, levels[j]? = some level ∧ openedOf history j = [] ∧
     x < 2 ^ level.logDomain ∧
-    ((rowAlong levels claims input history j x).flatMap K.toBytes ∈ guesses ∨
+    ((rowAlong levels weights input history j x).flatMap K.toBytes ∈ guesses ∨
       (∃ x', x' < 2 ^ level.logDomain ∧ x' ≠ x ∧
-        rowAlong levels claims input history j x = rowAlong levels claims input history j x') ∨
+        rowAlong levels weights input history j x = rowAlong levels weights input history j x') ∨
       ∃ i level' x', i < j ∧ levels[i]? = some level' ∧ x' < 2 ^ level'.logDomain ∧
-        rowAlong levels claims input history j x = rowAlong levels claims input history i x')
+        rowAlong levels weights input history j x = rowAlong levels weights input history i x')
 
 end Hits
 
@@ -204,14 +204,14 @@ def newSize (levels : List Level) (history : History) (q : Move Unit) : Nat :=
 section Bounds
 
 variable {shape : Shape} (hvalid : shape.Valid) {first : Level} {rest : List Level}
-  (hlevels : ladder shape.n shape.logInvRate = some (first :: rest)) (claims : List (List E × E))
+  (hlevels : ladder shape.n shape.logInvRate = some (first :: rest)) (weights : List (List E))
   (words : Vector K (2 ^ shape.n)) (history : History)
   (R : LaneRandomness K × List SwitchRandomness → Prop)
   (hR : ∀ c c' : LaneRandomness K × List SwitchRandomness,
     (coinsInput words c).WellFormed (first :: rest) →
     (coinsInput words c').WellFormed (first :: rest) →
-    iopMessages (first :: rest) claims (answersOf history) (coinsInput words c) =
-      iopMessages (first :: rest) claims (answersOf history) (coinsInput words c') →
+    iopMessages (first :: rest) weights (answersOf history) (coinsInput words c) =
+      iopMessages (first :: rest) weights (answersOf history) (coinsInput words c') →
     (R c ↔ R c'))
 
 include hvalid hlevels hR
@@ -226,14 +226,14 @@ theorem rowBytes_le (i : Nat) (level : Level) (hi : (first :: rest)[i]? = some l
     (hcard : (openedOf history i).toFinset.card ≤ level.queries)
     (hxo : x ∉ openedOf history i) (g : Bytes) :
     Pr{let c ← (proverCoins shape).toProbComp}[R c ∧
-        (rowAlong (first :: rest) claims (coinsInput words c) history i x).flatMap K.toBytes =
+        (rowAlong (first :: rest) weights (coinsInput words c) history i x).flatMap K.toBytes =
           g] ≤
       leafBound * Pr{let c ← (proverCoins shape).toProbComp}[R c] := by
   classical
   by_cases hex : ∃ row : List K, row.flatMap K.toBytes = g
   · obtain ⟨row, hrow⟩ := hex
     refine le_trans (prEvent_mono _ _ _ fun c hc ↦ ?_)
-      (row_unpredictable hvalid hlevels claims words history i level hi x hx []
+      (row_unpredictable hvalid hlevels weights words history i level hi x hx []
         (by simpa using hdom) (by simpa using hcard) (by simpa using hxo) (fun _ ↦ row)
         (fun _ _ _ _ _ ↦ rfl) R hR)
     exact ⟨hc.1, flatMap_toBytes_injective _ _ (hc.2.trans hrow.symm)⟩
@@ -243,13 +243,13 @@ theorem rowBytes_le (i : Nat) (level : Level) (hi : (first :: rest)[i]? = some l
 event `R` of the coins that the messages against the history's answers fix. -/
 theorem guessHit_le (guesses : List Bytes) :
     Pr{let c ← (proverCoins shape).toProbComp}[R c ∧
-        GuessHit (first :: rest) claims (coinsInput words c) history guesses] ≤
+        GuessHit (first :: rest) weights (coinsInput words c) history guesses] ≤
       ((guesses.length * 2 ^ 31 : Nat) : ℝ≥0∞) * leafBound *
         Pr{let c ← (proverCoins shape).toProbComp}[R c] := by
   classical
   refine le_trans (prEvent_mono _ _ (fun c ↦ R c ∧ ∃ k ∈ guesses ×ˢ leafSlots (first :: rest),
       OpensWell history k.2.1 k.2.2.1 ∧ k.2.2.2 ∉ openedOf history k.2.1 ∧
-        (rowAlong (first :: rest) claims (coinsInput words c) history k.2.1
+        (rowAlong (first :: rest) weights (coinsInput words c) history k.2.1
           k.2.2.2).flatMap K.toBytes = k.1) fun c hc ↦ ?_) ?_
   · obtain ⟨hRc, g, hg, i, level, x, hi, hx, hwell, hxo, hrow⟩ := hc
     exact ⟨hRc, (g, i, level, x), List.mem_product.mpr ⟨hg, mem_leafSlots.mpr ⟨hi, hx⟩⟩, hwell,
@@ -260,7 +260,7 @@ theorem guessHit_le (guesses : List Bytes) :
       obtain ⟨hi, hx⟩ := mem_leafSlots.mp hslot
       by_cases hgood : OpensWell history i level ∧ x ∉ openedOf history i
       · refine le_trans (prEvent_mono _ _ _ fun c hc ↦ ?_)
-          (rowBytes_le hvalid hlevels claims words history R hR i level hi x hx hgood.1.1
+          (rowBytes_le hvalid hlevels weights words history R hR i level hi x hx hgood.1.1
             hgood.1.2 hgood.2 g)
         exact ⟨hc.1, hc.2.2.2⟩
       · exact prEvent_and_false_le _ _ _ _ fun c hc ↦ hgood ⟨hc.1, hc.2.1⟩
@@ -273,7 +273,7 @@ a leaf of the levels**, given an event `R` of the coins that the messages agains
 answers fix. -/
 theorem newHit_le (q : Move Unit) (guesses : List Bytes) :
     Pr{let c ← (proverCoins shape).toProbComp}[R c ∧
-        NewHit (first :: rest) claims (coinsInput words c) history q guesses] ≤
+        NewHit (first :: rest) weights (coinsInput words c) history q guesses] ≤
       ((newSize (first :: rest) history q * (guesses.length + 2 ^ 31) : Nat) : ℝ≥0∞) *
         leafBound * Pr{let c ← (proverCoins shape).toProbComp}[R c] := by
   classical
@@ -310,11 +310,11 @@ theorem newHit_le (q : Move Unit) (guesses : List Bytes) :
           (guesses.map Sum.inl ++ (leafSlots (first :: rest)).map Sum.inr),
         match k.2 with
         | .inl g =>
-          (rowAlong (first :: rest) claims (coinsInput words c) history j k.1).flatMap
+          (rowAlong (first :: rest) weights (coinsInput words c) history j k.1).flatMap
             K.toBytes = g
         | .inr slot => (slot.1 = j ∧ slot.2.2 ≠ k.1 ∨ slot.1 < j) ∧
-          rowAlong (first :: rest) claims (coinsInput words c) history j k.1 =
-            rowAlong (first :: rest) claims (coinsInput words c) history slot.1 slot.2.2)
+          rowAlong (first :: rest) weights (coinsInput words c) history j k.1 =
+            rowAlong (first :: rest) weights (coinsInput words c) history slot.1 slot.2.2)
     fun c hc ↦ ?_) ?_
   · obtain ⟨hRc, level', x, hlevel', -, hx, halt⟩ := hc
     obtain rfl : level = level' := Option.some.inj hlevel'
@@ -333,7 +333,7 @@ theorem newHit_le (q : Move Unit) (guesses : List Bytes) :
       obtain ⟨hx, halt⟩ := List.mem_product.mp hk
       have hx : x < 2 ^ level.logDomain := List.mem_range.mp hx
       rcases alt with g | ⟨i, level', x'⟩
-      · exact rowBytes_le hvalid hlevels claims words history R hR j level hj x hx
+      · exact rowBytes_le hvalid hlevels weights words history R hR j level hj x hx
           (by simp [hop]) (by simp [hop]) (by simp [hop]) g
       · have hslot : (i, level', x') ∈ leafSlots (first :: rest) := by
           rcases List.mem_append.mp halt with h | h
@@ -347,7 +347,7 @@ theorem newHit_le (q : Move Unit) (guesses : List Bytes) :
           obtain rfl : level' = level := Option.some.inj (hi.symm.trans hj)
           by_cases hne : x' ≠ x
           · refine le_trans (prEvent_mono _ _ _ fun c hc ↦ ?_)
-              (row_unpredictable hvalid hlevels claims words history i level' hj x hx [x']
+              (row_unpredictable hvalid hlevels weights words history i level' hj x hx [x']
                 (by simpa [hop] using hx') (by simpa [hop] using hq)
                 (by simpa [hop] using fun h : x = x' ↦ hne h.symm)
                 (fun W ↦ (W.getD i fun _ ↦ []) x') (fun W W' _ _ h ↦ h x' (by simp)) R hR)
@@ -358,7 +358,7 @@ theorem newHit_le (q : Move Unit) (guesses : List Bytes) :
               · exact absurd h (lt_irrefl _)
         · by_cases hlt : i < j
           · refine le_trans (prEvent_mono _ _ _ fun c hc ↦ ?_)
-              (row_unpredictable hvalid hlevels claims words history j level hj x hx []
+              (row_unpredictable hvalid hlevels weights words history j level hj x hx []
                 (by simp [hop]) (by simp [hop]) (by simp [hop])
                 (fun W ↦ (W.getD i fun _ ↦ []) x') (fun W W' _ h _ ↦ by rw [h i hij]) R hR)
             exact ⟨hc.1, hc.2.2⟩

@@ -11,7 +11,7 @@ import Mathlib.Tactic.Ring
 
 The algebraic heart of leanPCS's zero knowledge (ZOOK Lemma 6.2 and Construction 11.1). Against
 the answers of a stream of challenges in which every code switch has a nonzero pad weight, words
-that vanish at the three claimed points can be sent with coins that make every message of the
+on which the three claims' weights vanish can be sent with coins that make every message of the
 honest prover zero (`shift`). As the transcript is additive in the prover's inputs
 (`iopTranscript_add`), adding these coins to the honest prover's hides a change of the words that
 keeps the leakage.
@@ -19,7 +19,7 @@ keeps the leakage.
 The coins are built level by level, with the invariant that the level's message has a zero dot
 product with its weight (`LevelsAbsorb`):
 
-* at level `0` the weight is the batch of `eq(point_j, ·)`, and the words vanish at the points;
+* at level `0` the weight is the batch of the claims' weights, on which the words vanish;
 * the masks absorb the rounds and the seeds the opened rows (`exists_level_coins`), so the folded
   lane `F` has `⟨W', F⟩ = 0` and `P_F = 0` at the opened leaves (`fold_step`);
 * the pad absorbs the out-of-domain value, and the next message `F`, then the pad, has a zero dot
@@ -419,13 +419,14 @@ lengths that make every message zero. -/
 theorem shift_of_chained {n : ℕ} (first next : Level) (rest : List Level)
     (hchain : Chained (first :: next :: rest)) (hmask : first.maskLen = 6)
     (haux : first.auxLen = 0) (hvars : first.fold + first.mainVars = n)
-    (claims : List (List E × E)) (hpoints : ∀ claim ∈ claims, claim.1.length = n)
+    (claims : List WeightClaim) (hclaims : ∀ claim ∈ claims, claim.OK n)
     (challenges : List E) (hbeta : NonzeroBetas (first :: next :: rest) challenges)
     (delta : Vector K (2 ^ n))
-    (hdelta : ∀ claim ∈ claims, multilinearEval (delta.toList.map ofK) claim.1 = 0) :
+    (hdelta : ∀ claim ∈ claims,
+      ∑ t ∈ range (2 ^ n), claim.table.getD t 0 * (delta.toList.map ofK).getD t 0 = 0) :
     ∃ (randomness : Prover.LaneRandomness K) (coins : List Prover.SwitchRandomness),
       (⟨delta, randomness, coins⟩ : ProverInput n).WellFormed (first :: next :: rest) ∧
-        iopTranscript (first :: next :: rest) claims
+        iopTranscript (first :: next :: rest) (claims.map WeightClaim.table)
           (whirAnswers (first :: next :: rest) challenges) ⟨delta, randomness, coins⟩ = 0 := by
   obtain ⟨hok, hnextMask, hmain, hcarry, hrest⟩ := hchain
   have ih := levelsAbsorb rest next hrest hnextMask
@@ -434,12 +435,14 @@ theorem shift_of_chained {n : ℕ} (first next : Level) (rest : List Level)
   have halphas : rc.alphas.length = first.fold := by rw [hrc]; exact List.takeD_length _ _ _
   have hq := queryPositions_spec first.logDomain first.queries
     (rc.rest.drop (first.logLaneLen + first.padLen))
-  -- The weights of level `0` are the lane weights of the batch of `eq(point_j, ·)`.
-  have hweights : Prover.inputWeights first claims = fun e ↦ Prover.laneWeights first
-      ((List.range (2 ^ n)).map ((inputState claims e).denote first)) :=
-    funext fun e ↦ Prover.inputWeights_eq claims e hpoints hvars
+  -- The weights of level `0` are the lane weights of the batch of the claims' weights.
+  have hweights : Prover.inputWeightsWith first (claims.map WeightClaim.table) = fun e ↦
+      Prover.laneWeights first
+        ((List.range (2 ^ n)).map ((inputStateWith (WeightClaim.read claims) e).denote first)) :=
+    funext fun e ↦ Prover.inputWeightsWith_eq claims e hclaims hvars
   obtain ⟨sigma, hsigma, hrounds⟩ := exists_sigma_rounds_zero_first first hmask delta.toArray
-    (fun e ↦ (List.range (2 ^ n)).map ((inputState claims e).denote first)) rc.epsilon rc.alphas
+    (fun e ↦ (List.range (2 ^ n)).map ((inputStateWith (WeightClaim.read claims) e).denote first))
+    rc.epsilon rc.alphas
     halphas
   obtain ⟨seeds, hlen, hseed, hleaf⟩ := exists_seeds_leaf_zero_first first hok.logLaneLen_le
     hok.logDomain_le delta.toArray sigma hsigma sw.queries
@@ -459,7 +462,8 @@ theorem shift_of_chained {n : ℕ} (first next : Level) (rest : List Level)
   have hwords : (delta.toArray.map ofK).toList = delta.toList.map ofK := by
     rw [Array.toList_map]
     rfl
-  have hdot : lanesDot first (Prover.inputWeights first claims rc.epsilon)
+  have hdot : lanesDot first
+      (Prover.inputWeightsWith first (claims.map WeightClaim.table) rc.epsilon)
       (lanesK.map (·.map ofK)) = 0 := by
     rw [hweights, hlanesE, lanesDot_laneWeights first _ _ _ _ (seedShape_map_ofK hseeds)
         (sigmaShape_map_ofK hsigma) (by
@@ -467,16 +471,18 @@ theorem shift_of_chained {n : ℕ} (first next : Level) (rest : List Level)
             Nat.add_comm]),
       dot_eq_sum_range _ _ (2 ^ n) (Or.inl (by simp)), hwords]
     have hterm : ∀ t ∈ range (2 ^ n),
-        ((List.range (2 ^ n)).map ((inputState claims rc.epsilon).denote first)).getD t 0 *
+        ((List.range (2 ^ n)).map
+            ((inputStateWith (WeightClaim.read claims) rc.epsilon).denote first)).getD t 0 *
           (delta.toList.map ofK).getD t 0 =
-        (inputState claims rc.epsilon).denote first t * (delta.toList.map ofK).getD t 0 :=
+        (inputStateWith (WeightClaim.read claims) rc.epsilon).denote first t *
+          (delta.toList.map ofK).getD t 0 :=
       fun t ht ↦ by rw [getD_map_range _ (mem_range.mp ht)]
-    rw [sum_congr rfl hterm, sum_denote_inputState claims rc.epsilon hpoints hvars _ (by simp),
+    rw [sum_congr rfl hterm, sum_denote_inputStateWith claims rc.epsilon hclaims hvars _,
       weightedSum_congr _ _ (g := fun _ ↦ 0) fun claim hclaim ↦ hdelta claim hclaim,
       weightedSum_zero]
   subst hsw hrc
   obtain ⟨sr, coins, hsr, hcoins, hrun⟩ := cons_step first next rest hok hmain hcarry ih
-    (lanesK.map (·.map ofK)) (Prover.inputWeights first claims)
+    (lanesK.map (·.map ofK)) (Prover.inputWeightsWith first (claims.map WeightClaim.table))
     (Prover.encodeFirst first lanesK) challenges [] hl
     (by rw [hweights]; exact lanesShape_laneWeights first _) hdot
     (by rw [hlanesK]; exact (hrounds seeds hseeds).1)
@@ -506,18 +512,19 @@ theorem shift_of_chained {n : ℕ} (first next : Level) (rest : List Level)
 
 /-- **The shift lemma** (ZOOK Lemma 6.2 and Construction 11.1, the form the hybrids use). At a
 valid shape, against the answers of a stream of challenges in which every code switch has a
-nonzero pad weight, words that vanish at the three claimed points are sent with coins of the
+nonzero pad weight, words on which the claims' weights vanish are sent with coins of the
 levels' lengths that make every message zero. -/
 theorem shift {shape : Shape} (hvalid : shape.Valid) {levels : List Level}
-    (hlevels : ladder shape.n shape.logInvRate = some levels) (claims : List (List E × E))
-    (_hclaims : claims.length = 3) (hpoints : ∀ claim ∈ claims, claim.1.length = shape.n)
+    (hlevels : ladder shape.n shape.logInvRate = some levels) (claims : List WeightClaim)
+    (hclaims : ∀ claim ∈ claims, claim.OK shape.n)
     (challenges : List E) (hbeta : NonzeroBetas levels challenges)
     (delta : Vector K (2 ^ shape.n))
-    (hdelta : ∀ claim ∈ claims, multilinearEval (delta.toList.map ofK) claim.1 = 0) :
+    (hdelta : ∀ claim ∈ claims,
+      ∑ t ∈ range (2 ^ shape.n), claim.table.getD t 0 * (delta.toList.map ofK).getD t 0 = 0) :
     ∃ (randomness : Prover.LaneRandomness K) (coins : List Prover.SwitchRandomness),
       (⟨delta, randomness, coins⟩ : ProverInput shape.n).WellFormed levels ∧
-        iopTranscript levels claims (whirAnswers levels challenges) ⟨delta, randomness, coins⟩ =
-          0 := by
+        iopTranscript levels (claims.map WeightClaim.table) (whirAnswers levels challenges)
+          ⟨delta, randomness, coins⟩ = 0 := by
   obtain ⟨levels', hlevels', hfacts⟩ := ladder_facts hvalid
   obtain rfl : levels' = levels := Option.some.inj (hlevels'.symm.trans hlevels)
   obtain ⟨first, next, rest, rfl⟩ : ∃ first next rest, levels' = first :: next :: rest := by
@@ -526,7 +533,7 @@ theorem shift {shape : Shape} (hvalid : shape.Valid) {levels : List Level}
     | first :: next :: rest, _ => exact ⟨first, next, rest, rfl⟩
   obtain ⟨-, -, hmask, haux, hvars⟩ := hfacts.first first (by simp)
   exact shift_of_chained first next rest hfacts.chained hmask haux
-    (by rw [← hvars]; exact Nat.add_comm _ _) claims hpoints challenges hbeta delta hdelta
+    (by rw [← hvars]; exact Nat.add_comm _ _) claims hclaims challenges hbeta delta hdelta
 
 end LeanPcs.Zk
 

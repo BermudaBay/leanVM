@@ -35,12 +35,12 @@ theorem isZ_oodPoints (shape : Shape) (root : Digest256) :
     exact (oodPointsWith_natural (fun x ↦ embedZ x) embedZ_pure embedZ_bind callPi shape root).symm⟩
 
 /-- The seed of an opening is a computation of `ZSpec`. -/
-theorem isZ_claimSeed (shape : Shape) (commitment : Commitment) (claim : PcsClaim shape.n) :
-    IsZ (claimSeedWith lazyOps.perm shape commitment claim) :=
-  ⟨claimSeedWith callPi shape commitment claim, by
+theorem isZ_claimSeed (shape : Shape) (commitment : Commitment) (claim : AskClaim shape.n) :
+    IsZ (AskClaim.seedWith lazyOps.perm shape commitment claim) :=
+  ⟨AskClaim.seedWith callPi shape commitment claim, by
     rw [lazyOps_perm]
-    exact (claimSeedWith_natural (fun x ↦ embedZ x) embedZ_pure embedZ_bind callPi shape commitment
-      claim).symm⟩
+    exact (AskClaim.seedWith_natural (fun x ↦ embedZ x) embedZ_pure embedZ_bind callPi shape
+      commitment claim).symm⟩
 
 /-- The verifier's run is a computation of `ZSpec`. -/
 theorem isZ_pcsRun {A : Type} (P : PcsProgram A) (st : VerifierProgramState) :
@@ -66,22 +66,21 @@ theorem Coupled.prove {shape : Shape} (hvalid : shape.Valid) {first : Level} {re
     (hl : ladder shape.n shape.logInvRate = some (first :: rest))
     (words : Vector K (2 ^ shape.n)) {randomness : LaneRandomness K}
     (hr : randomness ∈ support (sampleCommitRandomness shape).toProbComp)
-    (levels : Array (Array Digest256)) (commitment : Commitment) (point : Vector E shape.n) :
+    (levels : Array (Array Digest256)) (commitment : Commitment) (ask : Ask shape.n) :
     Coupled []
       (lazyOps.lift (Rpm.liftCoins (sampleProveRandomness shape)) >>= fun coins ↦
         proveWithHash lazyOps.hash lazyOps.perm
           (⟨words, randomness, commitment, ⟨first.logDomain,
             encodeFirst first (levelLanes first words.toArray randomness), levels⟩⟩ :
-              Committed shape) point coins proverFuel)
-      (lazyProve lazyOps shape commitment
-        ⟨point, multilinearEval (words.toList.map ofK) point.toList⟩ levels (some randomness)
+              Committed shape) ask coins proverFuel)
+      (lazyProve lazyOps shape commitment ⟨ask, ask.valueOf words⟩ levels (some randomness)
         fun _ ↦ words)
       (fun c s ↦ CacheRel (leafContents first.logDomain
           (encodeFirst first (levelLanes first words.toArray randomness))) c s ∧
         LeavesIn c first.logDomain
           (encodeFirst first (levelLanes first words.toArray randomness)) levels)
       fun proof r c s ↦ proof = r.1 ∧ CacheRel [] c s := by
-  simp only [proveWithHash, lazyProve, hl, Committed.claimAt, Option.mapM_some, bind_assoc,
+  simp only [proveWithHash, lazyProve, hl, Committed.askClaim, Option.mapM_some, bind_assoc,
     pure_bind, map_eq_bind_pure_comp, Function.comp_def]
   generalize hW : encodeFirst first (levelLanes first words.toArray randomness) = firstWord
   have hmono : ∀ (c c' : RomCache) (l l' : List LazyEvent), c ≤ c' → l <+: l' →
@@ -128,15 +127,9 @@ theorem Coupled.prove {shape : Shape} (hvalid : shape.Valid) {first : Level} {re
     obtain rfl : t = _ := by simpa using ht
     exact ⟨h.2.2, by simp⟩
   -- the script's moves
-  have hfollow := proveWhir_weakFollows hvalid hl words hr
-    (inputClaims commitment ⟨point, multilinearEval (words.toList.map ofK) point.toList⟩ o)
-    (by
-      intro c hc
-      simp only [inputClaims, List.mem_cons, List.not_mem_nil, or_false] at hc
-      rcases hc with rfl | rfl | rfl
-      · simp
-      · exact (length_oodPoints hood).1
-      · exact (length_oodPoints hood).2) hcoins
+  have hfollow := proveWhirWith_weakFollows hvalid hl words hr
+    (AskClaim.claims commitment ⟨ask, ask.valueOf words⟩ o)
+    (AskClaim.ok_claims _ _ o (length_oodPoints hood)) hcoins
   rw [hW] at hfollow
   refine Coupled.bind' (Coupled.walk proverFuel (expectedOpening (first :: rest)) _ _
     ⟨sd, [], none⟩ [(⟨first.logDomain, firstWord, levels⟩, shape.lanes)] [] [] [] hfollow)
@@ -182,7 +175,7 @@ theorem Coupled.plantFirstTree (height : ℕ) (word : Word) :
 stays bad. -/
 theorem badKeeps_lazyProve {shape : Shape} {first : Level} {rest : List Level}
     (hl : ladder shape.n shape.logInvRate = some (first :: rest)) (commitment : Commitment)
-    (claim : PcsClaim shape.n) (levels : Array (Array Digest256)) (randomness : LaneRandomness K)
+    (claim : AskClaim shape.n) (levels : Array (Array Digest256)) (randomness : LaneRandomness K)
     (words : Vector K (2 ^ shape.n)) :
     BadKeeps (leafContents first.logDomain
         (encodeFirst first (levelLanes first words.toArray randomness))) []
@@ -195,7 +188,7 @@ theorem badKeeps_lazyProve {shape : Shape} {first : Level} {rest : List Level}
 
 /-- **The real game beside the Merkle-lazy game**: from related caches, the same bit; or the log
 turns bad. -/
-theorem Coupled.game (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem Coupled.game (distinguisher : AskDistinguisher) :
     Coupled [] (realWorldWith lazyOps.hash lazyOps.perm lazyOps.lift distinguisher)
       (lazyWorldWith lazyOps false realPick distinguisher) (CacheRel [])
       fun b r _ _ ↦ b = r.1 := by
@@ -218,7 +211,7 @@ theorem Coupled.game (distinguisher : ZeroKnowledgeDistinguisher) :
       (fun c s h ↦ ⟨h.1, h.2.1⟩) ?_
     rintro ⟨rfl, hr⟩
     generalize hW : encodeFirst first (levelLanes first choice.words.toArray randomness) = firstWord
-    have hbad : ∀ (commitment : Commitment) (claim : PcsClaim choice.shape.n)
+    have hbad : ∀ (commitment : Commitment) (claim : AskClaim choice.shape.n)
         (levels : Array (Array Digest256)),
         BadKeeps (leafContents first.logDomain firstWord) []
           (lazyProve lazyOps choice.shape commitment claim levels (some randomness)
@@ -251,7 +244,7 @@ theorem Coupled.game (distinguisher : ZeroKnowledgeDistinguisher) :
           BadKeeps.bind (hbad _ _ _) fun _ ↦ badKeeps (List.Sublist.refl _) _
     refine Coupled.of_pre (P := o = o') (fun c s h ↦ h.1) ?_
     rintro rfl
-    -- the distinguisher's point
+    -- what the distinguisher asks
     refine Coupled.bind (e₁ := leafContents first.logDomain firstWord)
       (mid := fun p p' c s ↦ p = p' ∧ CacheRel (leafContents first.logDomain firstWord) c s ∧
         LeavesIn c first.logDomain firstWord levels)
@@ -352,7 +345,7 @@ end Erase
 
 /-- The real world, read among the computations of `LSpec`, is the real world on the calls of the
 Merkle-lazy game. -/
-theorem embedZ_zkGame (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem embedZ_zkGame (distinguisher : AskDistinguisher) :
     embedZ (zkGame distinguisher) =
       realWorldWith lazyOps.hash lazyOps.perm lazyOps.lift distinguisher := by
   rw [zkGame, realWorldWith_natural (fun x ↦ embedZ x) embedZ_pure embedZ_bind, lazyOps_hash,
@@ -374,7 +367,7 @@ theorem cacheRel_empty : CacheRel [] (∅ : RomCache) (∅, []) where
 /-- **`H1` and `H2` agree until a bad event** (`merkleLazy_untilBad`): `romWorld` and the
 Merkle-lazy world output `true` with probabilities within that of `M1` or `M2` in the Merkle-lazy
 world, both ways. -/
-theorem merkleLazy_untilBad (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem merkleLazy_untilBad (distinguisher : AskDistinguisher) :
     Pr{let b ← romWorld distinguisher}[b = true] ≤
         Pr{let b ← hybrid2 distinguisher}[b = true] +
           Pr{let r ← lazyWorldLogged distinguisher}[M1 r.2 ∨ M2 r.2] ∧

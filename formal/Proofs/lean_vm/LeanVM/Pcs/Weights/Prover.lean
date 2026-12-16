@@ -150,6 +150,47 @@ theorem inputWeights_eq {n : ℕ} {level : Level} (claims : List (List E × E)) 
       vector.getD t 0
   rw [inputWeights, hvars, htable]
 
+/-- `inputWeights` is `inputWeightsWith` at the weights `eq(point, ·)`. -/
+theorem inputWeights_eq_with (level : Level) (claims : List (List E × E)) :
+    inputWeights level claims = inputWeightsWith level (claims.map (eqKernel ·.1)) := by
+  funext epsilon
+  simp only [inputWeights, inputWeightsWith, List.length_map]
+
+/-- `proveWhir` is `proveWhirWith` at the weights `eq(point, ·)`. -/
+theorem proveWhir_eq_with (levels : List Level) (lanes : List (List K))
+    (claims : List (List E × E)) (coins : List SwitchRandomness) :
+    proveWhir levels lanes claims coins =
+      proveWhirWith levels lanes (claims.map (eqKernel ·.1)) coins := by
+  cases levels <;> simp only [proveWhir, proveWhirWith, inputWeights_eq_with]
+
+/-- **The prover's weights of level `0` are the verifier's**, on any weights: `inputWeightsWith`
+cuts the weight that `inputStateWith` denotes into the lanes. -/
+theorem inputWeightsWith_eq {n : ℕ} {level : Level} (claims : List WeightClaim) (epsilon : E)
+    (hclaims : ∀ claim ∈ claims, claim.OK n) (hvars : level.fold + level.mainVars = n) :
+    inputWeightsWith level (claims.map WeightClaim.table) epsilon =
+      laneWeights level ((List.range (2 ^ n)).map
+        ((inputStateWith (WeightClaim.read claims) epsilon).denote level)) := by
+  have hvectors : ∀ pair ∈ List.zip (powers epsilon (claims.map WeightClaim.table).length)
+      (claims.map WeightClaim.table), pair.2.length = 2 ^ n := fun pair hpair ↦ by
+    obtain ⟨claim, hclaim, htable⟩ :=
+      List.mem_map.mp (List.of_mem_zip (a := pair.1) (b := pair.2) hpair).2
+    rw [← htable, (hclaims claim hclaim).length_table]
+  obtain ⟨hlen, hget⟩ := foldl_linearCombination (2 ^ n) _ (List.replicate (2 ^ n) 0)
+    (List.length_replicate ..) hvectors
+  have htable : linearCombination (powers epsilon (claims.map WeightClaim.table).length)
+      (claims.map WeightClaim.table) (2 ^ n) =
+      (List.range (2 ^ n)).map
+        ((inputStateWith (WeightClaim.read claims) epsilon).denote level) := by
+    rw [linearCombination_eq]
+    refine eq_map_range hlen fun t ht ↦ ?_
+    rw [denote_inputStateWith _ epsilon hvars, ite_eq_left ht, hget t ht,
+      show (List.replicate (2 ^ n) (0 : E)).getD t 0 = 0 by simp, zero_add, WeightClaim.read,
+      List.length_map, List.length_map, weightedSum_map]
+    refine (weightedSum_map (powers epsilon claims.length) claims WeightClaim.table fun vector ↦
+      vector.getD t 0).trans (weightedSum_congr _ _ fun claim hclaim ↦ ?_)
+    exact ((hclaims claim hclaim).cube t ht).symm
+  rw [inputWeightsWith, hvars, htable]
+
 /-! ## The rounds -/
 
 /-- **The lane weights that the rounds of a level fold**: `ε W_u + sl_U(u, m)` on lane `u`, from

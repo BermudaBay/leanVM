@@ -7,7 +7,7 @@ public import LeanVM.Pcs.Calls
 
 On every path, leanPCS's verifier program asks its commitments at the heights of the domains of
 levels `1, 2, …` in order, and its openings of matrices `0, 1, …` in order, the `k`-th at no more
-than the queries of level `k` (`verifyWhir_sched`).
+than the queries of level `k` (`verifyWhirWith_sched`).
 -/
 
 @[expose] public section
@@ -253,8 +253,8 @@ end Program
 
 /-- **The schedule of the verifier's program**: commitment `k` has the height of the domain of
 level `k + 1`, and opening `k` is of matrix `k`, at no more than the queries of level `k`. -/
-theorem verifyWhir_sched (levels : List Level) (claims : List (List E × E)) :
-    Sched (fun _ _ _ _ ↦ True) (LeanPcs.verifyWhir levels claims)
+theorem verifyWhirWith_sched (levels : List Level) (claims : List ((List E → E) × E)) :
+    Sched (fun _ _ _ _ ↦ True) (LeanPcs.verifyWhirWith levels claims)
       (levels.tail.map Level.logDomain) 0 (levels.map Level.queries) :=
   whirLevels_sched levels 0 _
 

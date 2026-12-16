@@ -3,6 +3,7 @@ module
 public import LeanVM.Pcs.Weights.Denote
 public import LeanVM.Pcs.Ladder
 public import LeanVM.Protocol.Whir.Sound.Sumcheck
+public import Spec.Schemes.LeanPcsWeighted
 import LeanVM.Protocol.Whir.Sound.Weights
 import LeanVM.Protocol.Verifier.EqKernel
 import LeanVM.ToMathlib.Finset
@@ -418,6 +419,143 @@ theorem sum_denote_inputState {n : ℕ} {level : Level} (claims : List (List E �
 /-- The claim of level `0` is the batch of the values of the claims. -/
 theorem claim_inputState (claims : List (List E × E)) (epsilon : E) :
     (inputState claims epsilon).claim =
+      weightedSum (powers epsilon claims.length) claims fun claim ↦ claim.2 :=
+  dot_map_eq_weightedSum _ _ _
+
+/-! ## Level `0` on any weights -/
+
+/-- **A claim on the words with its weight**: the weight's table on the words, the weight as the
+verifier reads it at a point, and the claimed value. -/
+structure WeightClaim where
+  table : List E
+  weightAt : List E → E
+  value : E
+
+/-- **A weight on `n` variables**: a table of `2^n` entries, and a multiaffine `weightAt` that
+takes them at the cube points. -/
+structure WeightClaim.OK (n : ℕ) (claim : WeightClaim) : Prop where
+  length_table : claim.table.length = 2 ^ n
+  multiaffine : IsMultiaffine n claim.weightAt
+  cube : ∀ t < 2 ^ n, claim.weightAt (boolPoint n t) = claim.table.getD t 0
+
+/-- The claim `(point, value)` with its weight `eq(point, ·)`. -/
+def WeightClaim.ofPoint (claim : List E × E) : WeightClaim :=
+  ⟨eqKernel claim.1, eqEval claim.1, claim.2⟩
+
+/-- `eq(point, ·)` is a weight on `|point|` variables. -/
+theorem WeightClaim.ok_ofPoint {n : ℕ} (claim : List E × E) (h : claim.1.length = n) :
+    (WeightClaim.ofPoint claim).OK n := by
+  subst h
+  refine ⟨eqKernel_length _, Sound.isMultiaffine_eqEval claim.1, fun t ht ↦ ?_⟩
+  rw [WeightClaim.ofPoint, Complete.getD_eqKernel _ _ ht, Complete.eqEval_comm]
+
+/-- A sum of multiaffine weights over `range k` is multiaffine. -/
+theorem isMultiaffine_sum_range {n : ℕ} (k : ℕ) (F : ℕ → List E → E)
+    (hF : ∀ i < k, IsMultiaffine n (F i)) : IsMultiaffine n fun l ↦ ∑ i ∈ range k, F i l := by
+  induction k with
+  | zero => simpa using (IsMultiaffine.zero : IsMultiaffine n fun _ ↦ 0)
+  | succ k ih =>
+    simp only [sum_range_succ]
+    exact (ih fun i hi ↦ hF i (by omega)).add (hF k (by omega))
+
+/-- The claim `value` on the table `weight`, read at a point as its multilinear extension. -/
+def WeightClaim.ofTable (weight : List E) (value : E) : WeightClaim :=
+  ⟨weight, multilinearEval weight, value⟩
+
+/-- A table of `2^n` entries is a weight on `n` variables. -/
+theorem WeightClaim.ok_ofTable {n : ℕ} (weight : List E) (value : E) (h : weight.length = 2 ^ n) :
+    (WeightClaim.ofTable weight value).OK n := by
+  refine ⟨h, isMultiaffine_congr (isMultiaffine_sum_range (2 ^ n)
+    (fun i l ↦ weight.getD i 0 * eqEval (boolPoint n i) l) fun i _ ↦ ?_)
+    fun l hl ↦ Complete.multilinearEval_eq_sum n weight l h hl, fun t ht ↦ ?_⟩
+  · have hi := Sound.isMultiaffine_eqEval (boolPoint n i)
+    rw [Complete.length_boolPoint] at hi
+    exact hi.const_mul _
+  · show multilinearEval weight (boolPoint n t) = weight.getD t 0
+    rw [Complete.multilinearEval_eq_sum n weight _ h (Complete.length_boolPoint n t)]
+    have hterm : ∀ i ∈ range (2 ^ n), weight.getD i 0 * eqEval (boolPoint n i) (boolPoint n t) =
+        if t = i then weight.getD i 0 else 0 := fun i hi ↦ by
+      have hi' := mem_range.mp hi
+      have e : eqEval (boolPoint n i) (boolPoint n t) = (eqKernel (boolPoint n t)).getD i 0 := by
+        rw [Complete.getD_eqKernel _ _ (by rw [Complete.length_boolPoint]; exact hi'),
+          Complete.length_boolPoint]
+      rw [e, getD_eqKernel_boolPoint ht hi']
+      by_cases hit : t = i
+      · simp [hit]
+      · simp [hit, Ne.symm hit]
+    rw [sum_congr rfl hterm, sum_ite_eq, ite_eq_left (mem_range.mpr ht)]
+
+/-- The claims `(weightAt, value)` the verifier reads. -/
+def WeightClaim.read (claims : List WeightClaim) : List ((List E → E) × E) :=
+  claims.map fun claim ↦ (claim.weightAt, claim.value)
+
+/-- **The state of level `0` of the claims `(weightAt, value)`**, each glued with its weight:
+`inputState`, whose weights are `eq(point, ·)`. -/
+def inputStateWith (claims : List ((List E → E) × E)) (epsilon : E) : WhirState :=
+  let scalars := powers epsilon claims.length
+  { claim := dot scalars (claims.map (·.2))
+    alphas := []
+    glued := List.zipWith (fun scalar (weightAt, _) ↦ ⟨scalar, 0, weightAt⟩) scalars claims
+    auxWeight := []
+    auxQueryWeight := none }
+
+/-- `verifyWhirWith` runs the levels from `inputStateWith`. -/
+theorem verifyWhirWith_eq (levels : List Level) (claims : List ((List E → E) × E)) :
+    verifyWhirWith levels claims = whirLevels 0 levels (inputStateWith claims) := rfl
+
+/-- `verifyWhir` is `verifyWhirWith` at the weights `eq(point, ·)`. -/
+theorem verifyWhir_eq_with (levels : List Level) (claims : List (List E × E)) :
+    verifyWhir levels claims = verifyWhirWith levels (claims.map fun c ↦ (eqEval c.1, c.2)) := by
+  unfold verifyWhir verifyWhirWith
+  congr 1
+  funext epsilon
+  simp only [List.length_map, List.map_map, List.zipWith_map_right]
+  rfl
+
+/-- The state of level `0` of multiaffine weights is a state before its rounds. -/
+theorem inputStateWith_before {n : ℕ} {level : Level} (claims : List ((List E → E) × E))
+    (epsilon : E) (hclaims : ∀ claim ∈ claims, IsMultiaffine n claim.1)
+    (hvars : level.fold + level.mainVars = n) (haux : level.auxLen = 0) :
+    (inputStateWith claims epsilon).Before n level := by
+  refine ⟨?_, by rw [hvars]; exact Nat.zero_add n, by rw [haux, Nat.zero_mul]; rfl, nofun, nofun⟩
+  exact forall_mem_zipWith _ _ _ _ fun scalar claim hclaim ↦ ⟨le_rfl, hclaims claim hclaim⟩
+
+/-- **The weight of level `0`**: word `t` weighs `Σ_j ε^j weightAt_j(t)`. -/
+theorem denote_inputStateWith {n : ℕ} {level : Level} (claims : List ((List E → E) × E))
+    (epsilon : E) (hvars : level.fold + level.mainVars = n) (t : ℕ) :
+    (inputStateWith claims epsilon).denote level t =
+      if t < 2 ^ n then
+        weightedSum (powers epsilon claims.length) claims fun claim ↦ claim.1 (boolPoint n t)
+      else 0 := by
+  by_cases ht : t < 2 ^ n
+  · rw [ite_eq_left ht, WhirState.denote_main _ _ (by rw [hvars]; exact ht), hvars]
+    exact sum_map_zipWith _ _ _ _ _ fun _ _ _ ↦ rfl
+  · rw [ite_eq_right ht, WhirState.denote, ite_eq_right (by rw [hvars]; exact ht)]
+    simp [inputStateWith, WhirState.auxQueryAt]
+
+/-- **The weight of level `0` against the words** is the batch of the claims' weights against
+them. -/
+theorem sum_denote_inputStateWith {n : ℕ} {level : Level} (claims : List WeightClaim)
+    (epsilon : E) (hclaims : ∀ claim ∈ claims, claim.OK n)
+    (hvars : level.fold + level.mainVars = n) (words : List E) :
+    ∑ t ∈ range (2 ^ n), (inputStateWith (WeightClaim.read claims) epsilon).denote level t *
+        words.getD t 0 =
+      weightedSum (powers epsilon claims.length) claims fun claim ↦
+        ∑ t ∈ range (2 ^ n), claim.table.getD t 0 * words.getD t 0 := by
+  have hterm : ∀ t ∈ range (2 ^ n),
+      (inputStateWith (WeightClaim.read claims) epsilon).denote level t * words.getD t 0 =
+        weightedSum (powers epsilon claims.length) claims fun claim ↦
+          claim.table.getD t 0 * words.getD t 0 := fun t ht ↦ by
+    have ht' := Finset.mem_range.mp ht
+    rw [denote_inputStateWith _ epsilon hvars, ite_eq_left ht', weightedSum_mul_right,
+      WeightClaim.read, List.length_map, weightedSum_map]
+    congr 1
+    exact weightedSum_congr _ _ fun claim hclaim ↦ (hclaims claim hclaim).cube t ht'
+  rw [Finset.sum_congr rfl hterm, ← weightedSum_sum]
+
+/-- The claim of level `0` is the batch of the values of the claims. -/
+theorem claim_inputStateWith (claims : List ((List E → E) × E)) (epsilon : E) :
+    (inputStateWith claims epsilon).claim =
       weightedSum (powers epsilon claims.length) claims fun claim ↦ claim.2 :=
   dot_map_eq_weightedSum _ _ _
 

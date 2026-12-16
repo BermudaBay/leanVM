@@ -127,7 +127,7 @@ theorem logBad_of_M (log : List LazyEvent) (h : M1 log ∨ M2 log) :
 
 /-- **The Merkle-lazy world with its log, the prover's coins drawn late**: `lazyWorldLogged` on
 the game that draws the coins of `commit` and of `prove` together in `prove`. -/
-noncomputable def loggedLate (distinguisher : ZeroKnowledgeDistinguisher) :
+noncomputable def loggedLate (distinguisher : AskDistinguisher) :
     ProbComp (Bool × List LazyEvent) :=
   (fun r ↦ (r.1.1, r.2.2)) <$>
     ((simulateQ (lazyImpl loggedBase) (lazyGame true realPick distinguisher)).run'
@@ -135,7 +135,7 @@ noncomputable def loggedLate (distinguisher : ZeroKnowledgeDistinguisher) :
 
 /-- **Drawing the prover's coins late keeps the law of the bit and the log**
 (`lazyWorldLogged_evalDistEq`). -/
-theorem logged_late (distinguisher : ZeroKnowledgeDistinguisher)
+theorem logged_late (distinguisher : AskDistinguisher)
     (p : Bool × List LazyEvent → Prop) :
     Pr{let r ← lazyWorldLogged distinguisher}[p r] =
       Pr{let r ← loggedLate distinguisher}[p r] :=
@@ -182,16 +182,16 @@ structure Opening where
   valid : shape.Valid
   words : Vector K (2 ^ shape.n)
   commitment : Commitment
-  claim : PcsClaim shape.n
+  claim : AskClaim shape.n
   firstLevels : Array (Array Digest256)
   oodPoints : List E × List E
   seed : KeccakState
   decide : Option Proof → Rpm.Comp Bool
 
 /-- **The Merkle-lazy game before the prover's coins**: the distinguisher's choice, the lazy tree
-of level `0`, the commitment, the distinguisher's point, the out-of-domain points recomputed and
+of level `0`, the commitment, what the distinguisher asks, the out-of-domain points recomputed and
 the seed. None at an invalid shape. -/
-def preGame (distinguisher : ZeroKnowledgeDistinguisher) : OracleComp LSpec (Option Opening) := do
+def preGame (distinguisher : AskDistinguisher) : OracleComp LSpec (Option Opening) := do
   let choice ← lazyOps.lift distinguisher
   if h : choice.shape.Valid then
     let firstLevels ← plantFirst lazyOps choice.shape
@@ -200,10 +200,10 @@ def preGame (distinguisher : ZeroKnowledgeDistinguisher) : OracleComp LSpec (Opt
     let table := choice.words.toList.map ofK
     let commitment : Commitment :=
       ⟨root, (multilinearEval table oodPoints.1, multilinearEval table oodPoints.2)⟩
-    let (point, decide) ← lazyOps.lift (choice.choosePoint commitment)
-    let claim : PcsClaim choice.shape.n := ⟨point, multilinearEval table point.toList⟩
+    let (ask, decide) ← lazyOps.lift (choice.chooseAsk commitment)
+    let claim : AskClaim choice.shape.n := ⟨ask, ask.valueOf choice.words⟩
     let oodPoints' ← oodPointsWith lazyOps.perm choice.shape commitment.root
-    let seed ← claimSeedWith lazyOps.perm choice.shape commitment claim
+    let seed ← AskClaim.seedWith lazyOps.perm choice.shape commitment claim
     pure (some ⟨choice.shape, h, choice.words, commitment, claim, firstLevels, oodPoints', seed,
       decide⟩)
   else
@@ -234,14 +234,14 @@ section Engine
 
 variable (o : Opening) (first : Level) (rest : List Level)
 
-/-- The three claims of an opening. -/
-def Opening.claims : List (List E × E) := inputClaims o.commitment o.claim o.oodPoints
+/-- The weights of the three claims of an opening. -/
+def Opening.weights : List (List E) := o.claim.weights o.commitment o.oodPoints
 
 /-- The matrices the honest prover commits on the coins `coins` against the answers of a
 history. -/
 def Opening.wordsOf (coins : LaneRandomness K × List SwitchRandomness) (history : History) :
     List Word :=
-  wordsAlong (first :: rest) o.claims history (coinsInput o.words coins)
+  wordsAlong (first :: rest) o.weights history (coinsInput o.words coins)
 
 /-- The environment's first state in an opening, from a state of the quiet run. -/
 def Opening.start (s : QState) : EnvState :=
@@ -289,7 +289,7 @@ end Engine
 
 /-- **The Merkle-lazy world in the engine's form**: the game before the prover's coins in the
 quiet run, then the opening and the decision (`engineTriple`); the log and the planted trees. -/
-noncomputable def engineWorld (distinguisher : ZeroKnowledgeDistinguisher) :
+noncomputable def engineWorld (distinguisher : AskDistinguisher) :
     ProbComp (List LazyEvent × List (List Bytes)) := do
   let pre ← (qRun (preGame distinguisher)).run (Common.SimState.init Common.KState.zero, (∅, []))
   match pre.1 with
@@ -302,7 +302,7 @@ noncomputable def engineWorld (distinguisher : ZeroKnowledgeDistinguisher) :
 /-- **The logged world queries `H` at most `Q + 2^34` times**, for a distinguisher of at most `Q`
 calls of `π` and `π⁻¹`: the indifferentiability simulator queries `H` at most once a call, and
 the honest side makes at most `2^34` calls of `H` and of `π`. -/
-theorem loggedLate_hashed_le (distinguisher : ZeroKnowledgeDistinguisher) (Q : Nat)
+theorem loggedLate_hashed_le (distinguisher : AskDistinguisher) (Q : Nat)
     (hD : distinguisher.CallsAtMost Q) :
     ∀ r ∈ support (loggedLate distinguisher), (hashedOf r.2).length ≤ Q + 2 ^ 34 := by
   intro r hr
@@ -475,16 +475,16 @@ leaf (`GuessHit`), or a matrix new at the step hits one of the first `N` queries
 the step, itself, or an earlier matrix (`NewHit`). -/
 def StepHit (coins : LaneRandomness K × List SwitchRandomness) (history : History)
     (q : Move Unit) (s : EnvState) (_ : q.Answer) (s' : EnvState) : Prop :=
-  GuessHit (first :: rest) o.claims (coinsInput o.words coins) history
+  GuessHit (first :: rest) o.weights (coinsInput o.words coins) history
       (freshHashed N s.2.2.2 s'.2.2.2) ∨
-    NewHit (first :: rest) o.claims (coinsInput o.words coins) history q
+    NewHit (first :: rest) o.weights (coinsInput o.words coins) history q
       ((hashedOf s.2.2.2).take N)
 
 /-- **The end of the run hits**: a query of `H` after the prover's moves, among the first `N`,
 hits a leaf that the whole history does not open. -/
 def EndHit (s : QState) (coins : LaneRandomness K × List SwitchRandomness)
     (y : Trace (Move Unit) Move.Answer EnvState × Unit) (z : Bool × QState) : Prop :=
-  GuessHit (first :: rest) o.claims (coinsInput o.words coins) (Trace.transcript y.1)
+  GuessHit (first :: rest) o.weights (coinsInput o.words coins) (Trace.transcript y.1)
     (freshHashed N (Trace.finalState (o.start first rest s) y.1).2.2.2 z.2.2.2)
 
 /-- **A step of the run hits with probability at most `2^31 (2 N + 2^31) / 2^832`**: the engine's
@@ -509,24 +509,24 @@ theorem stepHit_le (hlevels : ladder o.shape.n o.shape.logInvRate = some (first 
     have hR : ∀ c c' : LaneRandomness K × List SwitchRandomness,
         (coinsInput o.words c).WellFormed (first :: rest) →
         (coinsInput o.words c').WellFormed (first :: rest) →
-        iopMessages (first :: rest) o.claims (answersOf τ) (coinsInput o.words c) =
-          iopMessages (first :: rest) o.claims (answersOf τ) (coinsInput o.words c') →
+        iopMessages (first :: rest) o.weights (answersOf τ) (coinsInput o.words c) =
+          iopMessages (first :: rest) o.weights (answersOf τ) (coinsInput o.words c') →
         ((iopStrategy o.shape (first :: rest) first o.commitment o.claim o.oodPoints o.words
             c).Reaches τ q ↔
           (iopStrategy o.shape (first :: rest) first o.commitment o.claim o.oodPoints o.words
             c').Reaches τ q) :=
       fun _ _ hc hc' hm ↦ reaches_iff_of_messages first rest _ hc hc' τ hm q
-    have hA := guessHit_le hvalid hlevels o.claims o.words τ _ hR
+    have hA := guessHit_le hvalid hlevels o.weights o.words τ _ hR
       (freshHashed N s₁.2.2.2 s₂.2.2.2)
-    have hB := newHit_le hvalid hlevels o.claims o.words τ _ hR q ((hashedOf s₁.2.2.2).take N)
+    have hB := newHit_le hvalid hlevels o.weights o.words τ _ hR q ((hashedOf s₁.2.2.2).take N)
     refine le_trans (prEvent_mono _ _ (fun c ↦
         ((iopStrategy o.shape (first :: rest) first o.commitment o.claim o.oodPoints o.words
             c).Reaches τ q ∧
-          GuessHit (first :: rest) o.claims (coinsInput o.words c) τ
+          GuessHit (first :: rest) o.weights (coinsInput o.words c) τ
             (freshHashed N s₁.2.2.2 s₂.2.2.2)) ∨
         ((iopStrategy o.shape (first :: rest) first o.commitment o.claim o.oodPoints o.words
             c).Reaches τ q ∧
-          NewHit (first :: rest) o.claims (coinsInput o.words c) τ q
+          NewHit (first :: rest) o.weights (coinsInput o.words c) τ q
             ((hashedOf s₁.2.2.2).take N))) fun c hc ↦ ?_) ?_
     · rcases hc.2 with h | h
       · exact .inl ⟨hc.1, h⟩
@@ -602,7 +602,7 @@ theorem endHit_le (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :
         Functor.map_map, bind_map_left]
     · rw [natCast_mul_leafBound]
       simp only [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat]
-  · refine le_trans (guessHit_le o.valid hlevels o.claims o.words (Trace.transcript y.1)
+  · refine le_trans (guessHit_le o.valid hlevels o.weights o.words (Trace.transcript y.1)
       (fun c ↦ (iopStrategy o.shape (first :: rest) first o.commitment o.claim o.oodPoints
         o.words c).Follows (Trace.transcript y.1) y.2)
       (fun _ _ hc hc' hm ↦ follows_iff_of_messages first rest _ hc hc' _ hm) _) ?_

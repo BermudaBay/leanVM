@@ -79,42 +79,61 @@ theorem pr_translate {shape : Shape}
 
 private theorem ofK_add (a b : K) : ofK (a + b) = ofK a + ofK b := map_add ofKHom a b
 
-/-- The multilinear extension of a sum of words. -/
-theorem multilinearEval_add {n : ℕ} (w w' : Vector K (2 ^ n)) (z : List E) (hz : z.length = n) :
-    multilinearEval ((w + w').toList.map ofK) z =
-      multilinearEval (w.toList.map ofK) z + multilinearEval (w'.toList.map ofK) z := by
+/-- A weight's sum on a sum of words. -/
+theorem sum_add_words {n : ℕ} (a : List E) (w w' : Vector K (2 ^ n)) :
+    ∑ t ∈ Finset.range (2 ^ n), a.getD t 0 * ((w + w').toList.map ofK).getD t 0 =
+      ∑ t ∈ Finset.range (2 ^ n), a.getD t 0 * (w.toList.map ofK).getD t 0 +
+        ∑ t ∈ Finset.range (2 ^ n), a.getD t 0 * (w'.toList.map ofK).getD t 0 := by
   have key : ∀ (v : Vector K (2 ^ n)) (i : ℕ) (hi : i < 2 ^ n),
       (v.toList.map ofK).getD i 0 = ofK v[i] := fun v i hi ↦ by
     rw [List.getD_eq_getElem _ _ (by simpa using hi), List.getElem_map]
     simp
-  rw [Complete.multilinearEval_eq_sum n _ z (by simp) hz,
-    Complete.multilinearEval_eq_sum n _ z (by simp) hz,
-    Complete.multilinearEval_eq_sum n _ z (by simp) hz, ← Finset.sum_add_distrib]
+  rw [← Finset.sum_add_distrib]
   refine Finset.sum_congr rfl fun i hi ↦ ?_
   have hi' := Finset.mem_range.mp hi
-  rw [key _ i hi', key _ i hi', key _ i hi', Vector.getElem_add, ofK_add, add_mul]
+  rw [key _ i hi', key _ i hi', key _ i hi', Vector.getElem_add, ofK_add, mul_add]
 
-/-- **Words of one leakage differ by words that vanish at the three claimed points.** -/
-theorem multilinearEval_add_eq_zero {shape : Shape} (commitment : Commitment)
-    (claim : PcsClaim shape.n) (oodPoints : List E × List E)
+/-- The sum of words on `eq(point, ·)` is their multilinear extension at the point. -/
+theorem sum_eqKernel_words {n : ℕ} (point : List E) (hpoint : point.length = n)
+    (words : Vector K (2 ^ n)) :
+    ∑ t ∈ Finset.range (2 ^ n), (eqKernel point).getD t 0 * (words.toList.map ofK).getD t 0 =
+      multilinearEval (words.toList.map ofK) point := by
+  rw [Complete.multilinearEval_eq_sum n _ point (by simp) hpoint]
+  refine Finset.sum_congr rfl fun t ht ↦ ?_
+  rw [Complete.getD_eqKernel _ _ (by rw [hpoint]; exact Finset.mem_range.mp ht), hpoint, mul_comm]
+
+/-- **The value asked of words** is their sum on the asked weight. -/
+theorem Ask.sum_table {n : ℕ} (ask : Ask n) (words : Vector K (2 ^ n)) :
+    ∑ t ∈ Finset.range (2 ^ n), ask.table.getD t 0 * (words.toList.map ofK).getD t 0 =
+      ask.valueOf words := by
+  cases ask with
+  | point p => exact sum_eqKernel_words p.toList (by simp) words
+  | weighted wt _ =>
+    rw [Ask.valueOf, dot_eq_sum_range _ _ (2 ^ n) (Or.inl (by simp))]
+    rfl
+
+/-- **Words of one leakage differ by words on which the three claims' weights vanish.** -/
+theorem sum_add_eq_zero {shape : Shape} (commitment : Commitment)
+    (claim : AskClaim shape.n) (oodPoints : List E × List E)
     (hood : oodPoints.1.length = shape.n ∧ oodPoints.2.length = shape.n)
     (words words' : Vector K (2 ^ shape.n))
-    (hleak : leakage shape claim.point oodPoints words =
-      leakage shape claim.point oodPoints words') :
-    ∀ c ∈ inputClaims commitment claim oodPoints,
-      multilinearEval ((words + words').toList.map ofK) c.1 = 0 := by
+    (hleak : leakage shape claim.ask oodPoints words =
+      leakage shape claim.ask oodPoints words') :
+    ∀ c ∈ claim.claims commitment oodPoints,
+      ∑ t ∈ Finset.range (2 ^ shape.n),
+        c.table.getD t 0 * ((words + words').toList.map ofK).getD t 0 = 0 := by
   simp only [leakage, Prod.mk.injEq] at hleak
   obtain ⟨h₁, h₂, h₃⟩ := hleak
   intro c hc
-  have hc' : c ∈ [(claim.point.toList, claim.value), (oodPoints.1, commitment.oodValues.1),
-      (oodPoints.2, commitment.oodValues.2)] := hc
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hc'
-  rcases hc' with rfl | rfl | rfl
-  · rw [multilinearEval_add _ _ _ (by simp), h₁]
+  simp only [AskClaim.claims, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl
+  · rw [sum_add_words, Ask.sum_table, Ask.sum_table, h₁]
     exact CharTwo.add_self_eq_zero _
-  · rw [multilinearEval_add _ _ _ hood.1, h₂]
+  · rw [sum_add_words, WeightClaim.ofPoint, sum_eqKernel_words _ hood.1,
+      sum_eqKernel_words _ hood.1, h₂]
     exact CharTwo.add_self_eq_zero _
-  · rw [multilinearEval_add _ _ _ hood.2, h₃]
+  · rw [sum_add_words, WeightClaim.ofPoint, sum_eqKernel_words _ hood.2,
+      sum_eqKernel_words _ hood.2, h₃]
     exact CharTwo.add_self_eq_zero _
 
 /-! ## The shift along a history -/
@@ -125,11 +144,11 @@ honest prover on the first words and coins `ρ` and the honest prover on the sec
 coins `ρ + η` follow the history to the same results and reach the same moves after it. -/
 theorem exists_shift_history {shape : Shape} (hvalid : shape.Valid) {first : Level}
     {rest : List Level} (hlevels : ladder shape.n shape.logInvRate = some (first :: rest))
-    (commitment : Commitment) (claim : PcsClaim shape.n) (oodPoints : List E × List E)
+    (commitment : Commitment) (claim : AskClaim shape.n) (oodPoints : List E × List E)
     (hood : oodPoints.1.length = shape.n ∧ oodPoints.2.length = shape.n)
     (words words' : Vector K (2 ^ shape.n))
-    (hleak : leakage shape claim.point oodPoints words =
-      leakage shape claim.point oodPoints words')
+    (hleak : leakage shape claim.ask oodPoints words =
+      leakage shape claim.ask oodPoints words')
     (history : History) (hgood : ¬Rpm.Free.EverBad (BadHistory (first :: rest)) history) :
     ∃ η : Prover.LaneRandomness K × List Prover.SwitchRandomness,
       CommitWellFormed shape η.1 ∧ ProveWellFormed shape η.2 ∧
@@ -148,19 +167,9 @@ theorem exists_shift_history {shape : Shape} (hvalid : shape.Valid) {first : Lev
   have hzero : zeroBeta (first :: rest) (challengesOf history) = false :=
     Bool.eq_false_iff.mpr fun hb ↦ hgood ⟨history, List.prefix_refl _, Or.inl hb⟩
   obtain ⟨ext, hbeta⟩ := exists_nonzeroBetas_ext hvalid hlevels _ hzero
-  have hpoints : ∀ c ∈ inputClaims commitment claim oodPoints, c.1.length = shape.n := by
-    intro c hc
-    have hc' : c ∈ [(claim.point.toList, claim.value), (oodPoints.1, commitment.oodValues.1),
-        (oodPoints.2, commitment.oodValues.2)] := hc
-    simp only [List.mem_cons, List.mem_nil_iff, or_false] at hc'
-    rcases hc' with rfl | rfl | rfl
-    · simp
-    · exact hood.1
-    · exact hood.2
-  obtain ⟨rη, cη, hwf, hsilent⟩ := shift hvalid hlevels
-    (inputClaims commitment claim oodPoints) rfl hpoints (challengesOf history ++ ext) hbeta
-    (words + words')
-    (multilinearEval_add_eq_zero commitment claim oodPoints hood words words' hleak)
+  obtain ⟨rη, cη, hwf, hsilent⟩ := shift hvalid hlevels (claim.claims commitment oodPoints)
+    (claim.ok_claims commitment oodPoints hood) (challengesOf history ++ ext) hbeta
+    (words + words') (sum_add_eq_zero commitment claim oodPoints hood words words' hleak)
   refine ⟨(rη, cη), (commitWellFormed_iff hlevels rη).mpr hwf.1,
     (proveWellFormed_iff hlevels cη).mpr hwf.2, fun ρ hρ₁ hρ₂ ↦ ?_⟩
   have ha : (⟨words, ρ.1, ρ.2⟩ : ProverInput shape.n).WellFormed (first :: rest) :=
@@ -173,9 +182,9 @@ theorem exists_shift_history {shape : Shape} (hvalid : shape.Valid) {first : Lev
     show (words + (words + words'))[i] = words'[i]
     rw [Vector.getElem_add, Vector.getElem_add, ← add_assoc, CharTwo.add_self_eq_zero, zero_add]
   have hmessages := iopMessages_add_of_iopTranscript_eq_zero (first :: rest)
-    (inputClaims commitment claim oodPoints) (whirAnswers (first :: rest)
+    ((claim.claims commitment oodPoints).map WeightClaim.table) (whirAnswers (first :: rest)
       (challengesOf history ++ ext)) ha hwf hsilent
-  have h := follows_congr (inputClaims commitment claim oodPoints) ha
+  have h := follows_congr ((claim.claims commitment oodPoints).map WeightClaim.table) ha
     (ha.add hwf) history hgood ext hmessages.symm
   rw [hsum] at h
   exact h
@@ -183,16 +192,16 @@ theorem exists_shift_history {shape : Shape} (hvalid : shape.Valid) {first : Lev
 /-! ## Fixed-answer equivalence -/
 
 /-- **Fixed-answer equivalence** (the hypothesis of `Common.Interactive.adaptive_equiv_untilBad`).
-At a valid shape, for words of one leakage at the claim's point and at out-of-domain points of `n`
+At a valid shape, for words of one leakage on the claim's weight and at out-of-domain points of `n`
 coordinates, the prover's strategies cut at the first bad history follow every transcript to every
 result with the same probability, the coins uniform. -/
 theorem fixedAnswer_equiv {shape : Shape} (hvalid : shape.Valid) {first : Level}
     {rest : List Level} (hlevels : ladder shape.n shape.logInvRate = some (first :: rest))
-    (commitment : Commitment) (claim : PcsClaim shape.n) (oodPoints : List E × List E)
+    (commitment : Commitment) (claim : AskClaim shape.n) (oodPoints : List E × List E)
     (hood : oodPoints.1.length = shape.n ∧ oodPoints.2.length = shape.n)
     (words words' : Vector K (2 ^ shape.n))
-    (hleak : leakage shape claim.point oodPoints words =
-      leakage shape claim.point oodPoints words') :
+    (hleak : leakage shape claim.ask oodPoints words =
+      leakage shape claim.ask oodPoints words') :
     Common.Interactive.FixedAnswerEquiv (proverCoins shape).toProbComp
       (fun coins ↦ (iopStrategy shape (first :: rest) first commitment claim oodPoints words
         coins).trim (BadHistory (first :: rest)))

@@ -7,7 +7,7 @@ public import LeanVM.Pcs.Zk.Steps.Follows
 
 Two scripts are alike (`Alike`) when they ask moves of the same kinds in the same order, whatever
 the scalars they send, the matrices they commit and the rows they are shown. The honest prover's
-program on two inputs of the levels' lengths is such a pair (`alike_proveWhir`, in
+program on two inputs of the levels' lengths is such a pair (`alike_proveWhirWith`, in
 `MerkleBadAlikeProve.lean`).
 
 Alike scripts that send the same messages against the answers of a history (`answersOf`: its
@@ -15,7 +15,7 @@ challenges and its openings, in order) reach the same moves after that history a
 together (`reaches_of_alike`, `follows_of_alike`). So the honest prover's strategy on an input
 reaches a move after a history, or follows it, according to the messages the input sends against
 the history's answers alone (`reaches_iff_of_messages`, `follows_iff_of_messages`, with
-`alike_proveWhir`), for every history: no opening need be the verifier's.
+`alike_proveWhirWith`), for every history: no opening need be the verifier's.
 -/
 
 @[expose] public section

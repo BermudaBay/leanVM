@@ -65,7 +65,7 @@ theorem engineTriple_bad_le (o : Opening) (first : Level) (rest : List Level) (N
 
 /-- **The engine's form has a bad log of at most `N` queries of `H` with probability at most
 `hitBound N`.** -/
-theorem engineWorld_bad_le (distinguisher : ZeroKnowledgeDistinguisher) (N : Nat) :
+theorem engineWorld_bad_le (distinguisher : AskDistinguisher) (N : Nat) :
     Pr{let out ← engineWorld distinguisher}[LogBad out ∧ (hashedOf out.1).length ≤ N] ≤
       hitBound N := by
   have hnone : ∀ log : List LazyEvent,
@@ -91,7 +91,7 @@ theorem engineWorld_bad_le (distinguisher : ZeroKnowledgeDistinguisher) (N : Nat
 
 /-- **The bad events of the Merkle-lazy world are unlikely**, for a distinguisher of at most `Q`
 calls of `π` and `π⁻¹`. -/
-theorem merkleLazy_bad_le (distinguisher : ZeroKnowledgeDistinguisher) (Q : Nat)
+theorem merkleLazy_bad_le (distinguisher : AskDistinguisher) (Q : Nat)
     (hD : distinguisher.CallsAtMost Q) :
     Pr{let r ← lazyWorldLogged distinguisher}[M1 r.2 ∨ M2 r.2] ≤
       ENNReal.ofReal (lazyError Q) := by

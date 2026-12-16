@@ -112,7 +112,7 @@ theorem run_noteBase {α : Type} (X : OracleComp LSpec α) (σ : RomSim)
 
 /-- **The queries of `H`, the programmed points and the planted trees of the logged world with
 late coins** are those of the game run on `noteBase` from nothing. -/
-theorem loggedLate_notes (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem loggedLate_notes (distinguisher : AskDistinguisher) :
     (fun r ↦ (quietOf r.2, plantedOf r.2)) <$> loggedLate distinguisher =
       (fun r ↦ (r.2.1.2, r.2.2)) <$>
         ((simulateQ (lazyImpl noteBase) (lazyGame true realPick distinguisher)).run
@@ -360,11 +360,12 @@ theorem noNote_oodPointsWith (shape : Shape) (root : Digest256) :
 
 /-- The claim's seed records no leaves. -/
 theorem noNote_claimSeedWith (shape : Shape) (commitment : Commitment)
-    (claim : PcsClaim shape.n) : NoNote (claimSeedWith lazyOps.perm shape commitment claim) := by
+    (claim : AskClaim shape.n) :
+    NoNote (AskClaim.seedWith lazyOps.perm shape commitment claim) := by
   unfold NoNote
-  rw [claimSeedWith_natural (fun x ↦ nRun x) nRun_pure nRun_bind,
-    claimSeedWith_natural (fun x ↦ cRun x) cRun_pure cRun_bind]
-  exact congrArg (fun F ↦ claimSeedWith F shape commitment claim) (funext noNote_perm)
+  rw [AskClaim.seedWith_natural (fun x ↦ nRun x) nRun_pure nRun_bind,
+    AskClaim.seedWith_natural (fun x ↦ cRun x) cRun_pure cRun_bind]
+  exact congrArg (fun F ↦ AskClaim.seedWith F shape commitment claim) (funext noNote_perm)
 
 /-- The verifier's run records no leaves. -/
 theorem noNote_pcsRunWithHash {A : Type} (P : PcsProgram A) (s : VerifierProgramState) :
@@ -376,7 +377,7 @@ theorem noNote_pcsRunWithHash {A : Type} (P : PcsProgram A) (s : VerifierProgram
 
 /-- The end of an opening records no leaves. -/
 theorem noNote_proveEnd (shape : Shape) (levels : List Level) (first : Level)
-    (commitment : Commitment) (claim : PcsClaim shape.n) (oodPoints : List E × List E)
+    (commitment : Commitment) (claim : AskClaim shape.n) (oodPoints : List E × List E)
     (seed : KeccakState) (driver : LazyDriver (List (List E))) :
     NoNote (proveEnd shape levels first commitment claim oodPoints seed driver) := by
   unfold proveEnd
@@ -386,7 +387,7 @@ theorem noNote_proveEnd (shape : Shape) (levels : List Level) (first : Level)
     split <;> exact .pure _
 
 /-- **The game before the prover's coins records no leaves.** -/
-theorem noNote_preGame (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem noNote_preGame (distinguisher : AskDistinguisher) :
     NoNote (preGame distinguisher) := by
   unfold preGame
   refine (noNote_lift _).bind fun choice ↦ ?_

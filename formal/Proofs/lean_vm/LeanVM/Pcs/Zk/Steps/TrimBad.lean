@@ -40,13 +40,13 @@ open scoped ENNReal
 
 /-- **The Merkle-lazy world with the flag**: the bit and the view, then the last state and whether
 a step violated freshness. -/
-noncomputable def flagRun (distinguisher : ZeroKnowledgeDistinguisher) :
+noncomputable def flagRun (distinguisher : AskDistinguisher) :
     ProbComp ((Bool × Option TrimView) × (RomState × Bool)) :=
   (simulateQ (withFlag flatImpl violation) (lazyGame true realPick distinguisher)).run
     (romInit, false)
 
 /-- The Merkle-lazy world is the flagged one, the state forgotten. -/
-theorem lazyWorld_eq_flagRun (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem lazyWorld_eq_flagRun (distinguisher : AskDistinguisher) :
     lazyWorld true realPick distinguisher = Prod.fst <$> flagRun distinguisher := by
   rw [lazyWorld_eq_flat, StateT.run'_eq, flagRun,
     ← run_simulateQ_withFlag flatImpl violation _ (romInit, false), Functor.map_map]
@@ -98,7 +98,7 @@ theorem mem_zero_of_zeroBeta : ∀ (levels : List Level)
         ((queryPositionsAux_suffix _ _ _ _).subset ((List.tail_suffix _).subset ih)))
 
 /-- The levels of a view are those of a valid shape. -/
-theorem levels_of_mem_support (distinguisher : ZeroKnowledgeDistinguisher)
+theorem levels_of_mem_support (distinguisher : AskDistinguisher)
     {r : Bool × Option TrimView} (hr : r ∈ support (lazyWorld true realPick distinguisher))
     {view : TrimView} (hview : r.2 = some view) :
     ∃ shape : Shape, shape.Valid ∧ ladder shape.n shape.logInvRate = some view.levels := by
@@ -121,7 +121,7 @@ theorem levels_of_mem_support (distinguisher : ZeroKnowledgeDistinguisher)
 
 /-- **(a) No zero challenge with the flag down.** In a run that ends with the flag down, no
 challenge of the history of the prover's moves is zero. -/
-theorem zeroHeard_flag (distinguisher : ZeroKnowledgeDistinguisher)
+theorem zeroHeard_flag (distinguisher : AskDistinguisher)
     {z : (Bool × Option TrimView) × (RomState × Bool)} (hz : z ∈ support (flagRun distinguisher))
     (hflag : z.2.2 = false) {view : TrimView} (hview : z.1.2 = some view) :
     (0 : E) ∉ challengesOf view.heard := by
@@ -151,7 +151,7 @@ theorem zeroHeard_flag (distinguisher : ZeroKnowledgeDistinguisher)
 
 /-- **(b) Every opening is the verifier's.** In the Merkle-lazy world, no query of the history of
 the prover's moves is answered by another opening than `expectedOpening`. -/
-theorem wrongOpening_not_mem_support (distinguisher : ZeroKnowledgeDistinguisher)
+theorem wrongOpening_not_mem_support (distinguisher : AskDistinguisher)
     {r : Bool × Option TrimView} (hr : r ∈ support (lazyWorld true realPick distinguisher))
     {view : TrimView} (hview : r.2 = some view) (before : History) (opening : Nat × List Nat)
     (hprefix : before ++ [⟨.query, opening⟩] <+: view.heard) :
@@ -188,7 +188,7 @@ theorem wrongOpening_not_mem_support (distinguisher : ZeroKnowledgeDistinguisher
 
 /-- **(c) Consistent with the flag down.** In a run that ends with the flag down, the recomputed
 out-of-domain points are the commitment's. -/
-theorem inconsistent_flag (distinguisher : ZeroKnowledgeDistinguisher)
+theorem inconsistent_flag (distinguisher : AskDistinguisher)
     {z : (Bool × Option TrimView) × (RomState × Bool)} (hz : z ∈ support (flagRun distinguisher))
     (hflag : z.2.2 = false) {view : TrimView} (hview : z.1.2 = some view) :
     view.consistent = true := by
@@ -225,7 +225,7 @@ theorem inconsistent_flag (distinguisher : ZeroKnowledgeDistinguisher)
     cases hview
 
 /-- **A bad view raises the flag.** -/
-theorem flag_of_trimBad (distinguisher : ZeroKnowledgeDistinguisher)
+theorem flag_of_trimBad (distinguisher : AskDistinguisher)
     {z : (Bool × Option TrimView) × (RomState × Bool)} (hz : z ∈ support (flagRun distinguisher))
     (hbad : TrimBad z.1.2) : z.2.2 = true := by
   by_contra hflag
@@ -293,7 +293,7 @@ theorem flagBound_le (Q : Nat) :
 
 /-- **The bad event of the words' step is unlikely** for a distinguisher of at
 most `Q` calls of `π` and `π⁻¹`. -/
-theorem trimBad_le (distinguisher : ZeroKnowledgeDistinguisher) (Q : Nat)
+theorem trimBad_le (distinguisher : AskDistinguisher) (Q : Nat)
     (hD : distinguisher.CallsAtMost Q) :
     Pr{let r ← lazyWorld true realPick distinguisher}[TrimBad r.2] ≤
       ENNReal.ofReal (trimError Q) := by

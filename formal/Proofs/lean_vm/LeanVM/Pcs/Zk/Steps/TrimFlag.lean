@@ -53,7 +53,7 @@ def romInit : RomState := (Common.SimState.init Common.KState.zero, ∅)
 
 /-- **The Merkle-lazy world is the run with one state.** -/
 theorem lazyWorld_eq_flat (late : Bool) (pick : Picker)
-    (distinguisher : ZeroKnowledgeDistinguisher) :
+    (distinguisher : AskDistinguisher) :
     lazyWorld late pick distinguisher =
       (simulateQ flatImpl (lazyGame late pick distinguisher)).run' romInit := by
   simp only [lazyWorld, runRom, StateT.run'_eq, run_simulateQ_flatImpl, Functor.map_map, romInit,

@@ -1,20 +1,21 @@
 module
 
-public import Spec.Schemes.LeanPcsProver
+public import Spec.Schemes.LeanPcsWeighted
 public import Common.FieldLaws
 
 /-!
 # The IOP view of leanPCS's honest prover
 
-The honest prover of leanPCS is the script `Prover.proveWhir`. This file runs a script against
-answers fixed in advance (`Script.iopRun`): the challenges its samples receive and, for each of its
-queries, the committed matrix and the positions that are opened. The messages of the run are the
+The honest prover of leanPCS is the script `Prover.proveWhirWith` (`Prover.proveWhir` at points).
+This file runs a script against answers fixed in advance (`Script.iopRun`): the challenges its
+samples receive and, for each of its queries, the committed matrix and the positions that are
+opened. The messages of the run are the
 scalars the script sends and the rows it opens. A commitment sends nothing.
 
 * `ProverInput`: the words and the coins of the honest prover, with the componentwise sum, and
   the lengths the levels fix (`ProverInput.WellFormed`).
-* `iopRun`, `iopMessages`, `iopTranscript`: the run of `proveWhir` on the prover's inputs against
-  fixed answers (`Answers`), its messages, and the messages as a `Transcript`, a type with a
+* `iopRun`, `iopMessages`, `iopTranscript`: the run of `proveWhirWith` on the prover's inputs
+  against fixed answers (`Answers`), its messages, and the messages as a `Transcript`, a type with a
   componentwise sum in which a missing message is zero.
 * `whirAnswers`: the answers of a stream of challenges, each opening at the positions the
   verifier's program derives from the challenges.
@@ -155,31 +156,31 @@ def ProverInput.WellFormed {n : Nat} (levels : List Level) (input : ProverInput 
 
 /-! ## The honest prover against fixed answers -/
 
-/-- **The run of the honest prover's program against fixed answers**: `proveWhir` on the lanes of
-level `0`, with the oracle of level `0` as matrix `0`. The claims are those of `prove`, of which
-the program reads the points only. -/
-def iopRun {n : Nat} (levels : List Level) (claims : List (List E × E)) (answers : Answers)
+/-- **The run of the honest prover's program against fixed answers**: `proveWhirWith` on the
+lanes of level `0`, with the oracle of level `0` as matrix `0`. The weights are those of the
+claims of the opening on the words. -/
+def iopRun {n : Nat} (levels : List Level) (weights : List (List E)) (answers : Answers)
     (input : ProverInput n) : RunState :=
   match levels with
   | [] => ⟨[], answers.challenges, answers.openings, []⟩
   | first :: _ =>
     let lanes := levelLanes first input.words.toArray input.randomness
-    ((proveWhir levels lanes claims input.coins).iopRun
+    ((proveWhirWith levels lanes weights input.coins).iopRun
       ⟨[encodeFirst first lanes], answers.challenges, answers.openings, []⟩).2
 
 /-- **The honest prover's messages against fixed answers**: for each level its mask sum and the
 coefficients of its rounds, then at a code switch the out-of-domain value and the opened rows of
 the level, and at the last level `μ*`, the disclosed lane `answer`, the coefficients of the last
 rounds and the opened rows, which hold `P_g`. -/
-def iopMessages {n : Nat} (levels : List Level) (claims : List (List E × E)) (answers : Answers)
+def iopMessages {n : Nat} (levels : List Level) (weights : List (List E)) (answers : Answers)
     (input : ProverInput n) : List Message :=
-  (iopRun levels claims answers input).messages
+  (iopRun levels weights answers input).messages
 
 /-- **The honest prover's transcript against fixed answers**: its messages (`iopMessages`) in the
 type with a sum. -/
-def iopTranscript {n : Nat} (levels : List Level) (claims : List (List E × E)) (answers : Answers)
+def iopTranscript {n : Nat} (levels : List Level) (weights : List (List E)) (answers : Answers)
     (input : ProverInput n) : Transcript :=
-  transcriptOf (iopMessages levels claims answers input)
+  transcriptOf (iopMessages levels weights answers input)
 
 /-! ## The pieces of a level's messages -/
 

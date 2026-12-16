@@ -7,15 +7,15 @@ public import LeanVM.Pcs.Complete.ExpCoins
 /-!
 # The honest prover's script follows the verifier's program until the program ends
 
-`proveWhir_weakFollows`: the script `proveWhir` follows the program `verifyWhir` until the
-program returns or fails (`WeakFollows`), whether the claims hold of the words or not. In the
-random-oracle run the out-of-domain points `prove` computes again need not be those of `commit`
-(the simulated permutation may give another answer after an inverse call), so the claims of an
-opening need not hold.
+`proveWhirWith_weakFollows`: the script `proveWhirWith` follows the program `verifyWhirWith`
+until the program returns or fails (`WeakFollows`), whether the claims hold of the words or not.
+In the random-oracle run the out-of-domain points `prove` computes again need not be those of
+`commit` (the simulated permutation may give another answer after an inverse call), so the claims
+of an opening need not hold.
 
-The script reads the claims' points only, and it follows the program of the claims that hold at
-these points (`Complete.follows_verifyWhir`). The programs of two lists of claims at the same
-points have one shape (`Skel`, `skel_verifyWhir`): the claimed values enter the claim of the
+The script reads the claims' weights only, and it follows the program of the claims that hold on
+these weights (`Complete.follows_verifyWhirWith`). The programs of two lists of claims on the same
+weights have one shape (`Skel`, `skel_verifyWhirWith`): the claimed values enter the claim of the
 sumchecks only, which is checked once, at the end.
 -/
 
@@ -249,15 +249,15 @@ theorem skel_whirLevels : ∀ (levels : List Level) (index : ℕ) (stateOf state
       exact Skel.bind (fun _ _ _ ↦ trivial) _ _
         (skel_whirLevels (next :: tail) (index + 1) _ _ fun _ ↦ hs₂)
 
-/-- **The verifier's program has one shape**, whatever the claimed values at the same points. -/
-theorem skel_verifyWhir (levels : List Level) (claims claims' : List (List E × E))
+/-- **The verifier's program has one shape**, whatever the claimed values on the same weights. -/
+theorem skel_verifyWhirWith (levels : List Level) (claims claims' : List ((List E → E) × E))
     (h : claims.map Prod.fst = claims'.map Prod.fst) :
-    Skel (fun _ _ ↦ True) (verifyWhir levels claims) (verifyWhir levels claims') := by
+    Skel (fun _ _ ↦ True) (verifyWhirWith levels claims) (verifyWhirWith levels claims') := by
   have hlen : claims.length = claims'.length := by simpa using congrArg List.length h
-  have hglued : ∀ (scalars : List E) (cl : List (List E × E)),
-      List.zipWith (fun scalar (x : List E × E) ↦
-        (⟨scalar, 0, eqEval x.1⟩ : GluedClaim)) scalars cl =
-      List.zipWith (fun scalar point ↦ (⟨scalar, 0, eqEval point⟩ : GluedClaim)) scalars
+  have hglued : ∀ (scalars : List E) (cl : List ((List E → E) × E)),
+      List.zipWith (fun scalar (x : (List E → E) × E) ↦
+        (⟨scalar, 0, x.1⟩ : GluedClaim)) scalars cl =
+      List.zipWith (fun scalar weightAt ↦ (⟨scalar, 0, weightAt⟩ : GluedClaim)) scalars
         (cl.map Prod.fst) := fun scalars cl ↦ by rw [List.zipWith_map_right]
   refine skel_whirLevels levels 0 _ _ fun epsilon ↦ ⟨rfl, ?_, rfl, rfl⟩
   show List.zipWith _ _ claims = List.zipWith _ _ claims'
@@ -276,41 +276,37 @@ theorem allOut_of_mem_support {α : Type} {P : α → Prop} :
     exact allOut_of_mem_support ha (h i)
 
 /-- **The honest prover's script follows the verifier's program until the program ends**, at a
-valid shape, on the lanes of any words with coins the samplers can give, for any claims at points
-of `n` coordinates, whether they hold of the words or not: the script follows the program of the
-claims that hold at these points (`Complete.follows_verifyWhir`), which has the shape of the
-program of the given claims until one of them fails (`skel_verifyWhir`). -/
-theorem proveWhir_weakFollows {shape : Shape} (hvalid : shape.Valid) {first : Level}
+valid shape, on the lanes of any words with coins the samplers can give, for any claims on weights
+of `n` variables, whether they hold of the words or not: the script follows the program of the
+claims that hold on these weights (`Complete.follows_verifyWhirWith`), which has the shape of the
+program of the given claims until one of them fails (`skel_verifyWhirWith`). -/
+theorem proveWhirWith_weakFollows {shape : Shape} (hvalid : shape.Valid) {first : Level}
     {rest : List Level} (hl : ladder shape.n shape.logInvRate = some (first :: rest))
     (words : Vector K (2 ^ shape.n)) {randomness : LaneRandomness K}
     (hr : randomness ∈ support (sampleCommitRandomness shape).toProbComp)
-    (claims : List (List E × E)) (hclaims : ∀ c ∈ claims, c.1.length = shape.n)
+    (claims : List WeightClaim) (hclaims : ∀ c ∈ claims, c.OK shape.n)
     {coins : List SwitchRandomness}
     (hc : coins ∈ support (sampleProveRandomness shape).toProbComp) :
-    WeakFollows (proveWhir (first :: rest) (levelLanes first words.toArray randomness) claims coins)
-      (verifyWhir (first :: rest) claims)
+    WeakFollows (proveWhirWith (first :: rest) (levelLanes first words.toArray randomness)
+        (claims.map WeightClaim.table) coins)
+      (verifyWhirWith (first :: rest) (WeightClaim.read claims))
       [(first.logDomain, encodeFirst first (levelLanes first words.toArray randomness))] := by
-  set held : List (List E × E) :=
-    claims.map fun c ↦ (c.1, multilinearEval (words.toList.map ofK) c.1) with hheld
-  have hfst : held.map Prod.fst = claims.map Prod.fst := by
+  set held : List WeightClaim := claims.map fun c ↦ { c with
+    value := ∑ t ∈ Finset.range (2 ^ shape.n), c.table.getD t 0 * (words.toList.map ofK).getD t 0 }
+    with hheld
+  have hfst : (WeightClaim.read held).map Prod.fst = (WeightClaim.read claims).map Prod.fst := by
+    simp [hheld, WeightClaim.read, List.map_map, Function.comp_def]
+  have htables : held.map WeightClaim.table = claims.map WeightClaim.table := by
     simp [hheld, List.map_map, Function.comp_def]
-  have hF := Complete.follows_verifyWhir hvalid hl rfl words randomness
+  have hF := Complete.follows_verifyWhirWith hvalid hl rfl words randomness
     (allOut_of_mem_support hr (Complete.allOut_commitCoins shape) _ _ hl rfl) held
     (fun c hc ↦ by
       obtain ⟨c', hc', rfl⟩ := List.mem_map.mp hc
-      exact ⟨hclaims c' hc', rfl⟩)
+      exact ⟨⟨(hclaims c' hc').length_table, (hclaims c' hc').multiaffine,
+        (hclaims c' hc').cube⟩, rfl⟩)
     coins (allOut_of_mem_support hc (Complete.allOut_proveCoins shape) _ hl)
-  have hprove : proveWhir (first :: rest) (levelLanes first words.toArray randomness) held coins =
-      proveWhir (first :: rest) (levelLanes first words.toArray randomness) claims coins := by
-    have hlen : held.length = claims.length := by simp [hheld]
-    have hker : held.map (fun c ↦ eqKernel c.1) = claims.map (fun c ↦ eqKernel c.1) := by
-      simp [hheld, List.map_map, Function.comp_def]
-    have hw : inputWeights first held = inputWeights first claims := by
-      funext epsilon
-      simp only [inputWeights, hlen, hker]
-    simp only [proveWhir, hw]
-  rw [hprove] at hF
-  exact WeakFollows.of_follows _ _ _ _ hF (skel_verifyWhir _ held claims hfst)
+  rw [htables] at hF
+  exact WeakFollows.of_follows _ _ _ _ hF (skel_verifyWhirWith _ _ _ hfst)
 
 end LeanPcs.Zk
 

@@ -148,7 +148,7 @@ theorem replays_oodPointsWith (shape : Shape) (root : Digest256) :
       _).bind fun _ ↦ replays_pure _
 
 /-- The out-of-domain points of the view of a Merkle-lazy opening are recomputed first. -/
-theorem reach_lazyProve_ood {shape : Shape} {commitment : Commitment} {claim : PcsClaim shape.n}
+theorem reach_lazyProve_ood {shape : Shape} {commitment : Commitment} {claim : AskClaim shape.n}
     {firstLevels : Array (Array Digest256)} {usedWords : List E × List E → Vector K (2 ^ shape.n)}
     {first : Level} {rest : List Level}
     (hl : ladder shape.n shape.logInvRate = some (first :: rest))

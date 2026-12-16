@@ -235,18 +235,20 @@ theorem reach_interp {A α : Type} (fuel : Nat) (fallback : History → Nat × L
       (reach_driveLazy fuel fallback q d hy h (he2.flag hflag) hd)
 
 /-- **The seed of an opening is a node of `F`**, in a run that ends with the flag down. -/
-theorem reach_claimSeed {shape : Shape} {commitment : Commitment} {claim : PcsClaim shape.n}
+theorem reach_claimSeed {shape : Shape} {commitment : Commitment} {claim : AskClaim shape.n}
     {st : RomState × Bool} {z : KeccakState × (RomState × Bool)}
-    (hz : Reach (claimSeedWith lazyOps.perm shape commitment claim) st z) (h : Inv st)
+    (hz : Reach (AskClaim.seedWith lazyOps.perm shape commitment claim) st z) (h : Inv st)
     (hflag : z.2.2 = false) : SpOK z.2.1 ⟨z.1, [], none⟩ := by
-  unfold claimSeedWith at hz
-  obtain ⟨y, -, hz, hi, -, -⟩ := reach_bind' hz h
-  obtain ⟨hg, -⟩ := reach_perm_admissible hz hi hflag (state := Vector.replicate 25 0)
-    (Or.inl toRpm_zero) (admissibleVm_seedInput _ _ _)
-  exact ⟨hg, fun g hg' ↦ by cases hg'⟩
+  obtain ⟨_ | _, _⟩ := claim
+  all_goals
+    unfold AskClaim.seedWith claimSeedWith weightedSeedWith at hz
+    obtain ⟨y, -, hz, hi, -, -⟩ := reach_bind' hz h
+    obtain ⟨hg, -⟩ := reach_perm_admissible hz hi hflag (state := Vector.replicate 25 0)
+      (Or.inl toRpm_zero) (admissibleVm_seedInput _ _ _)
+    exact ⟨hg, fun g hg' ↦ by cases hg'⟩
 
 /-- **No zero challenge in a Merkle-lazy opening** whose run ends with the flag down. -/
-theorem reach_lazyProve (shape : Shape) (commitment : Commitment) (claim : PcsClaim shape.n)
+theorem reach_lazyProve (shape : Shape) (commitment : Commitment) (claim : AskClaim shape.n)
     (firstLevels : Array (Array Digest256)) (usedWords : List E × List E → Vector K (2 ^ shape.n))
     {st : RomState × Bool} {z : (Option Proof × ProveView) × (RomState × Bool)}
     (hz : Reach (lazyProve lazyOps shape commitment claim firstLevels none usedWords) st z)

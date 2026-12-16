@@ -279,12 +279,13 @@ theorem alike_whirLevels : ∀ (levels : List Level) (coins coins' : List Switch
 
 /-- **The honest prover's program on two inputs of the levels' lengths asks moves of the same
 kinds in the same order.** -/
-theorem alike_proveWhir {n : Nat} (first : Level) (rest : List Level)
-    (claims : List (List E × E)) {a b : ProverInput n} (ha : a.WellFormed (first :: rest))
+theorem alike_proveWhirWith {n : Nat} (first : Level) (rest : List Level)
+    (weights : List (List E)) {a b : ProverInput n} (ha : a.WellFormed (first :: rest))
     (hb : b.WellFormed (first :: rest)) :
     Alike (fun _ _ ↦ True)
-      (proveWhir (first :: rest) (levelLanes first a.words.toArray a.randomness) claims a.coins)
-      (proveWhir (first :: rest) (levelLanes first b.words.toArray b.randomness) claims
+      (proveWhirWith (first :: rest) (levelLanes first a.words.toArray a.randomness) weights
+        a.coins)
+      (proveWhirWith (first :: rest) (levelLanes first b.words.toArray b.randomness) weights
         b.coins) := by
   refine alike_whirLevels (first :: rest) a.coins b.coins _ _ [] [] _ ha.2 hb.2 ?_ rfl
   rw [map_length_levelLanes_ofK _ _ _ ha.1, map_length_levelLanes_ofK _ _ _ hb.1]
@@ -293,33 +294,33 @@ theorem alike_proveWhir {n : Nat} (first : Level) (rest : List Level)
 lengths that send the same messages against the answers of a history reach the same moves after
 it. -/
 theorem reaches_iff_of_messages {n : Nat} (first : Level) (rest : List Level)
-    (claims : List (List E × E)) {a b : ProverInput n} (ha : a.WellFormed (first :: rest))
+    (weights : List (List E)) {a b : ProverInput n} (ha : a.WellFormed (first :: rest))
     (hb : b.WellFormed (first :: rest)) (history : History)
-    (hm : iopMessages (first :: rest) claims (answersOf history) a =
-      iopMessages (first :: rest) claims (answersOf history) b) (move : Move Unit) :
-    (inputStrategy (first :: rest) first claims a).Reaches history move ↔
-      (inputStrategy (first :: rest) first claims b).Reaches history move :=
-  ⟨reaches_of_alike (alike_proveWhir first rest claims ha hb) _ _ history [] hm,
-    reaches_of_alike (alike_proveWhir first rest claims hb ha) _ _ history [] hm.symm⟩
+    (hm : iopMessages (first :: rest) weights (answersOf history) a =
+      iopMessages (first :: rest) weights (answersOf history) b) (move : Move Unit) :
+    (inputStrategy (first :: rest) first weights a).Reaches history move ↔
+      (inputStrategy (first :: rest) first weights b).Reaches history move :=
+  ⟨reaches_of_alike (alike_proveWhirWith first rest weights ha hb) _ _ history [] hm,
+    reaches_of_alike (alike_proveWhirWith first rest weights hb ha) _ _ history [] hm.symm⟩
 
 /-- **The histories the honest prover follows are fixed by its messages**: two inputs of the
 levels' lengths that send the same messages against the answers of a history follow it
 together. -/
 theorem follows_iff_of_messages {n : Nat} (first : Level) (rest : List Level)
-    (claims : List (List E × E)) {a b : ProverInput n} (ha : a.WellFormed (first :: rest))
+    (weights : List (List E)) {a b : ProverInput n} (ha : a.WellFormed (first :: rest))
     (hb : b.WellFormed (first :: rest)) (history : History)
-    (hm : iopMessages (first :: rest) claims (answersOf history) a =
-      iopMessages (first :: rest) claims (answersOf history) b) :
-    (inputStrategy (first :: rest) first claims a).Follows history () ↔
-      (inputStrategy (first :: rest) first claims b).Follows history () := by
+    (hm : iopMessages (first :: rest) weights (answersOf history) a =
+      iopMessages (first :: rest) weights (answersOf history) b) :
+    (inputStrategy (first :: rest) first weights a).Follows history () ↔
+      (inputStrategy (first :: rest) first weights b).Follows history () := by
   constructor
   · intro h
     obtain ⟨_, -, h'⟩ :=
-      follows_of_alike (alike_proveWhir first rest claims ha hb) _ _ history [] hm h
+      follows_of_alike (alike_proveWhirWith first rest weights ha hb) _ _ history [] hm h
     exact h'
   · intro h
     obtain ⟨_, -, h'⟩ :=
-      follows_of_alike (alike_proveWhir first rest claims hb ha) _ _ history [] hm.symm h
+      follows_of_alike (alike_proveWhirWith first rest weights hb ha) _ _ history [] hm.symm h
     exact h'
 
 end LeanPcs.Zk

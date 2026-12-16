@@ -26,12 +26,12 @@ namespace LeanPcs.Zk
 
 open LeanVM LeanVM.Parameters LeanVM.Protocol.Verifier LeanVM.Prover
 
-/-- **The honest prover's strategy on an input**: the IOP view of `proveWhir` on the lanes of
+/-- **The honest prover's strategy on an input**: the IOP view of `proveWhirWith` on the lanes of
 level `0`, the oracle of level `0` its first matrix (`iopStrategy`, on a `ProverInput`). -/
-def inputStrategy {n : Nat} (levels : List Level) (first : Level) (claims : List (List E × E))
+def inputStrategy {n : Nat} (levels : List Level) (first : Level) (weights : List (List E))
     (input : ProverInput n) : Rpm.Free (Move Unit) Move.Answer Unit :=
-  (Prover.proveWhir levels (Prover.levelLanes first input.words.toArray input.randomness) claims
-    input.coins).toIop
+  (Prover.proveWhirWith levels (Prover.levelLanes first input.words.toArray input.randomness)
+    weights input.coins).toIop
       [Prover.encodeFirst first (Prover.levelLanes first input.words.toArray input.randomness)]
 
 /-! ## The answerer of the expected openings -/
@@ -113,52 +113,52 @@ theorem agrees_expectedAnswerer_iopHist {α : Type} {levels : List Level} {n : N
 /-! ## The history of the honest prover -/
 
 /-- **The history of the honest prover on an input** against the answers of a stream of
-challenges (`whirAnswers`): the moves of `proveWhir` on the lanes of level `0`, from the oracle
+challenges (`whirAnswers`): the moves of `proveWhirWith` on the lanes of level `0`, from the oracle
 of level `0`. -/
-def inputHistory {n : Nat} (first : Level) (rest : List Level) (claims : List (List E × E))
+def inputHistory {n : Nat} (first : Level) (rest : List Level) (weights : List (List E))
     (challenges : List E) (input : ProverInput n) : History :=
-  (Prover.proveWhir (first :: rest)
-      (Prover.levelLanes first input.words.toArray input.randomness) claims input.coins).iopHist
+  (Prover.proveWhirWith (first :: rest)
+      (Prover.levelLanes first input.words.toArray input.randomness) weights input.coins).iopHist
     ⟨[Prover.encodeFirst first (Prover.levelLanes first input.words.toArray input.randomness)],
       challenges, whirOpenings 0 (first :: rest) challenges, []⟩
 
 /-- The moves of the honest prover on an input of the levels' lengths have the kinds that the
 levels fix. -/
 theorem kindsOf_inputHistory {n : Nat} (first : Level) (rest : List Level)
-    (claims : List (List E × E)) (challenges : List E) {input : ProverInput n}
+    (weights : List (List E)) (challenges : List E) {input : ProverInput n}
     (hwf : input.WellFormed (first :: rest)) :
-    kindsOf (inputHistory first rest claims challenges input) = whirKinds (first :: rest) 0 :=
+    kindsOf (inputHistory first rest weights challenges input) = whirKinds (first :: rest) 0 :=
   kinds_whirLevels (first :: rest) input.coins _ [] _ 0 _ hwf.2 fun _ _ ↦ Nat.zero_min _
 
 /-- The challenges of the honest prover's history are the first of the stream, as many as the
 sample moves that the levels fix. -/
 theorem challengesOf_inputHistory {n : Nat} (first : Level) (rest : List Level)
-    (claims : List (List E × E)) (challenges : List E) {input : ProverInput n}
+    (weights : List (List E)) (challenges : List E) {input : ProverInput n}
     (hwf : input.WellFormed (first :: rest)) :
-    challengesOf (inputHistory first rest claims challenges input) =
+    challengesOf (inputHistory first rest weights challenges input) =
       challenges.takeD ((whirKinds (first :: rest) 0).count .sample) 0 := by
-  rw [← kindsOf_inputHistory first rest claims challenges hwf]
+  rw [← kindsOf_inputHistory first rest weights challenges hwf]
   exact challengesOf_iopHist_kinds _ _
 
 /-- The openings of the honest prover's history are the first of the verifier's program on the
 stream, as many as the query moves that the levels fix. -/
 theorem openingsOf_inputHistory {n : Nat} (first : Level) (rest : List Level)
-    (claims : List (List E × E)) (challenges : List E) {input : ProverInput n}
+    (weights : List (List E)) (challenges : List E) {input : ProverInput n}
     (hwf : input.WellFormed (first :: rest)) :
-    openingsOf (inputHistory first rest claims challenges input) =
+    openingsOf (inputHistory first rest weights challenges input) =
       (whirOpenings 0 (first :: rest) challenges).takeD
         ((whirKinds (first :: rest) 0).count .query) (0, []) := by
-  rw [← kindsOf_inputHistory first rest claims challenges hwf]
+  rw [← kindsOf_inputHistory first rest weights challenges hwf]
   exact openingsOf_iopHist_kinds _ _
 
 /-- The messages of the honest prover's history are its messages against fixed answers. -/
 theorem messagesOf_inputHistory {n : Nat} (first : Level) (rest : List Level)
-    (claims : List (List E × E)) (challenges : List E) (input : ProverInput n) :
-    messagesOf (inputHistory first rest claims challenges input) =
-      iopMessages (first :: rest) claims (whirAnswers (first :: rest) challenges) input := by
+    (weights : List (List E)) (challenges : List E) (input : ProverInput n) :
+    messagesOf (inputHistory first rest weights challenges input) =
+      iopMessages (first :: rest) weights (whirAnswers (first :: rest) challenges) input := by
   have h := messages_iopRun
-    (Prover.proveWhir (first :: rest)
-      (Prover.levelLanes first input.words.toArray input.randomness) claims input.coins)
+    (Prover.proveWhirWith (first :: rest)
+      (Prover.levelLanes first input.words.toArray input.randomness) weights input.coins)
     ⟨[Prover.encodeFirst first (Prover.levelLanes first input.words.toArray input.randomness)],
       challenges, whirOpenings 0 (first :: rest) challenges, []⟩
   exact (List.nil_append _).symm.trans h.symm
@@ -166,31 +166,32 @@ theorem messagesOf_inputHistory {n : Nat} (first : Level) (rest : List Level)
 /-- **The transcript of the honest prover's strategy against the answerer of the expected
 openings** is its history against the answers of the stream. -/
 theorem play_inputStrategy {n : Nat} (first : Level) (rest : List Level)
-    (claims : List (List E × E)) (challenges : List E) {input : ProverInput n}
+    (weights : List (List E)) (challenges : List E) {input : ProverInput n}
     (hwf : input.WellFormed (first :: rest)) :
-    ((inputStrategy (first :: rest) first claims input).play
+    ((inputStrategy (first :: rest) first weights input).play
         (expectedAnswerer (first :: rest) challenges)).1 =
-      inputHistory first rest claims challenges input :=
+      inputHistory first rest weights challenges input :=
   congrArg Prod.fst (Rpm.Free.play_eq_iff.mpr
-    ⟨agrees_expectedAnswerer_iopHist _ _ (kindsOf_inputHistory first rest claims challenges hwf)
+    ⟨agrees_expectedAnswerer_iopHist _ _ (kindsOf_inputHistory first rest weights challenges hwf)
       rfl, follows_iopHist _ _⟩)
 
 /-- **Inputs that send the same messages have the same history**: the levels fix the kinds of
 the moves, the stream the challenges and the openings. -/
 theorem inputHistory_congr {n : Nat} (first : Level) (rest : List Level)
-    (claims : List (List E × E)) (challenges : List E) {a b : ProverInput n}
+    (weights : List (List E)) (challenges : List E) {a b : ProverInput n}
     (ha : a.WellFormed (first :: rest)) (hb : b.WellFormed (first :: rest))
     (hmessages :
-      iopMessages (first :: rest) claims (whirAnswers (first :: rest) challenges) a =
-        iopMessages (first :: rest) claims (whirAnswers (first :: rest) challenges) b) :
-    inputHistory first rest claims challenges a = inputHistory first rest claims challenges b := by
-  have hka := kindsOf_inputHistory first rest claims challenges ha
-  have hkb := kindsOf_inputHistory first rest claims challenges hb
+      iopMessages (first :: rest) weights (whirAnswers (first :: rest) challenges) a =
+        iopMessages (first :: rest) weights (whirAnswers (first :: rest) challenges) b) :
+    inputHistory first rest weights challenges a =
+      inputHistory first rest weights challenges b := by
+  have hka := kindsOf_inputHistory first rest weights challenges ha
+  have hkb := kindsOf_inputHistory first rest weights challenges hb
   refine history_ext (hka.trans hkb.symm) ?_ ?_ ?_
-  · rw [challengesOf_inputHistory first rest claims challenges ha,
-      challengesOf_inputHistory first rest claims challenges hb]
-  · rw [openingsOf_inputHistory first rest claims challenges ha,
-      openingsOf_inputHistory first rest claims challenges hb]
+  · rw [challengesOf_inputHistory first rest weights challenges ha,
+      challengesOf_inputHistory first rest weights challenges hb]
+  · rw [openingsOf_inputHistory first rest weights challenges ha,
+      openingsOf_inputHistory first rest weights challenges hb]
   · rw [messagesOf_inputHistory, messagesOf_inputHistory, hmessages]
 
 /-- **Inputs that send the same messages follow the same histories.** On levels, take two
@@ -200,25 +201,25 @@ answers of that stream (`whirAnswers`), their strategies follow the history to t
 and reach the same moves after it: the honest prover asks its moves in an order that the levels
 fix, and asks each opening once it has received the challenges that the opening is read from. -/
 theorem follows_congr {n : Nat} {first : Level} {rest : List Level}
-    (claims : List (List E × E)) {a b : ProverInput n}
+    (weights : List (List E)) {a b : ProverInput n}
     (ha : a.WellFormed (first :: rest)) (hb : b.WellFormed (first :: rest)) (history : History)
     (hgood : ¬Rpm.Free.EverBad (BadHistory (first :: rest)) history) (ext : List E)
     (hmessages :
-      iopMessages (first :: rest) claims
+      iopMessages (first :: rest) weights
           (whirAnswers (first :: rest) (challengesOf history ++ ext)) a =
-        iopMessages (first :: rest) claims
+        iopMessages (first :: rest) weights
           (whirAnswers (first :: rest) (challengesOf history ++ ext)) b) :
-    (∀ result, (inputStrategy (first :: rest) first claims a).Follows history result ↔
-        (inputStrategy (first :: rest) first claims b).Follows history result) ∧
-      ∀ move, (inputStrategy (first :: rest) first claims a).Reaches history move ↔
-        (inputStrategy (first :: rest) first claims b).Reaches history move := by
+    (∀ result, (inputStrategy (first :: rest) first weights a).Follows history result ↔
+        (inputStrategy (first :: rest) first weights b).Follows history result) ∧
+      ∀ move, (inputStrategy (first :: rest) first weights a).Reaches history move ↔
+        (inputStrategy (first :: rest) first weights b).Reaches history move := by
   have hagree := agrees_expectedAnswerer_of_good (first :: rest) history ext hgood
-  have hp : ((inputStrategy (first :: rest) first claims a).play
+  have hp : ((inputStrategy (first :: rest) first weights a).play
         (expectedAnswerer (first :: rest) (challengesOf history ++ ext))).1 =
-      ((inputStrategy (first :: rest) first claims b).play
+      ((inputStrategy (first :: rest) first weights b).play
         (expectedAnswerer (first :: rest) (challengesOf history ++ ext))).1 := by
-    rw [play_inputStrategy first rest claims _ ha, play_inputStrategy first rest claims _ hb,
-      inputHistory_congr first rest claims _ ha hb hmessages]
+    rw [play_inputStrategy first rest weights _ ha, play_inputStrategy first rest weights _ hb,
+      inputHistory_congr first rest weights _ ha hb hmessages]
   exact ⟨fun result ↦ ⟨(follows_reaches_of_play_eq hagree hp).1 result,
       (follows_reaches_of_play_eq hagree hp.symm).1 result⟩,
     fun move ↦ ⟨(follows_reaches_of_play_eq hagree hp).2 move,

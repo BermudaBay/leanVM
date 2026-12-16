@@ -1,6 +1,7 @@
 module
 
-public import Spec.Schemes.LeanPcsProver
+public import Spec.Schemes.LeanPcsWeighted
+public import LeanVM.Pcs.Weights.Prover
 public import LeanVM.Protocol.WithHashBridge
 public import LeanVM.Protocol.OpenWithHash
 public import Common.MonadMorphism
@@ -15,6 +16,10 @@ the permutation `F`, which also computes the out-of-domain points and the claim'
 over `F`, runs the duplex and grinds. With `H = keccak256With F` they are the statement's
 (`commit_eq_withHash`, `prove_eq_withHash`), and every form here commutes with a monad morphism
 (`commitWithHash_natural`, `proveWithHash_natural`).
+
+`proveWithHash` opens what a distinguisher asks (`Ask`): the value at a point, `Prover.prove`, or
+the sum on a public weight, `Prover.proveWeighted` (`proveWeighted_eq_withHash`). The two differ in
+the claim's weight on the words and in the seed (`AskClaim`).
 -/
 
 @[expose] public section
@@ -94,6 +99,80 @@ def pcsRunWithHash {A : Type} : PcsProgram A → VerifierProgramState →
 
 end Run
 
+/-! ## What a distinguisher asks opened -/
+
+/-- **What a distinguisher asks opened** on `2^n` words: the value of their multilinear extension
+at a point, or their sum on a public weight with its binding. -/
+inductive Ask (n : Nat) where
+  | point (point : Vector E n)
+  | weighted (weight : Vector E (2 ^ n)) (binding : Vector UInt8 32)
+
+/-- The weight on the words: `eq(point, ·)`, or the weight. -/
+def Ask.table {n : Nat} : Ask n → List E
+  | .point p => eqKernel p.toList
+  | .weighted wt _ => wt.toList
+
+/-- The weight as the verifier reads it at a point, the multilinear extension of `Ask.table`. -/
+def Ask.weightAt {n : Nat} : Ask n → List E → E
+  | .point p => eqEval p.toList
+  | .weighted wt _ => multilinearEval wt.toList
+
+/-- **The value asked of the words**: their multilinear extension at the point, or their sum on the
+weight. -/
+def Ask.valueOf {n : Nat} : Ask n → Vector K (2 ^ n) → E
+  | .point p, words => multilinearEval (words.toList.map ofK) p.toList
+  | .weighted wt _, words => dot wt.toList (words.toList.map ofK)
+
+/-- **A claim of an opening**: what is asked and the claimed value. -/
+structure AskClaim (n : Nat) where
+  ask : Ask n
+  value : E
+
+/-- **The three claims of an opening** with their weights: the claim, then the commitment's two
+values at its out-of-domain points. -/
+def AskClaim.claims {n : Nat} (commitment : Commitment) (claim : AskClaim n)
+    (oodPoints : List E × List E) : List WeightClaim :=
+  [⟨claim.ask.table, claim.ask.weightAt, claim.value⟩,
+    WeightClaim.ofPoint (oodPoints.1, commitment.oodValues.1),
+    WeightClaim.ofPoint (oodPoints.2, commitment.oodValues.2)]
+
+/-- The weights of the three claims, which the prover reads. -/
+abbrev AskClaim.weights {n : Nat} (commitment : Commitment) (claim : AskClaim n)
+    (oodPoints : List E × List E) : List (List E) :=
+  (claim.claims commitment oodPoints).map WeightClaim.table
+
+/-- The asked weight is a weight on `n` variables. -/
+theorem Ask.ok {n : Nat} (ask : Ask n) (value : E) :
+    (⟨ask.table, ask.weightAt, value⟩ : WeightClaim).OK n := by
+  cases ask with
+  | point p => exact WeightClaim.ok_ofPoint (p.toList, value) (by simp)
+  | weighted wt _ => exact WeightClaim.ok_ofTable wt.toList value (by simp)
+
+/-- The claims of an opening are on weights of `n` variables, its out-of-domain points of `n`
+coordinates. -/
+theorem AskClaim.ok_claims {n : Nat} (commitment : Commitment) (claim : AskClaim n)
+    (oodPoints : List E × List E) (hood : oodPoints.1.length = n ∧ oodPoints.2.length = n) :
+    ∀ c ∈ claim.claims commitment oodPoints, c.OK n := by
+  intro c hc
+  simp only [AskClaim.claims, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl
+  · exact claim.ask.ok claim.value
+  · exact WeightClaim.ok_ofPoint _ hood.1
+  · exact WeightClaim.ok_ofPoint _ hood.2
+
+section Seed
+
+variable {M : Type → Type} [Monad M] (F : KeccakState → M KeccakState)
+
+/-- **The seed of an opening**, over `F`: `claimSeedWith` at a point, `weightedSeedWith` on a
+weight. -/
+def AskClaim.seedWith (shape : Shape) (commitment : Commitment) :
+    AskClaim shape.n → M KeccakState
+  | ⟨.point p, value⟩ => claimSeedWith F shape commitment ⟨p, value⟩
+  | ⟨.weighted wt binding, value⟩ => weightedSeedWith F shape commitment ⟨wt, binding, value⟩
+
+end Seed
+
 namespace Prover
 
 section Run
@@ -147,19 +226,25 @@ def commitWithHash (shape : Shape) (words : Vector K (2 ^ shape.n))
     return some ⟨words, randomness, ⟨tree.root, oodValues⟩, tree⟩
   | _ => pure none
 
-/-- `Prover.prove` with the Merkle digests `H`, of the prover's trees and of the verifier's run; the
-out-of-domain points, the claim's seed, the duplex and the grinds are over `F`. -/
-def proveWithHash {shape : Shape} (committed : Committed shape) (point : Vector E shape.n)
+/-- **The claim asked** of the committed words. -/
+def Committed.askClaim {shape : Shape} (committed : Committed shape) (ask : Ask shape.n) :
+    AskClaim shape.n :=
+  ⟨ask, ask.valueOf committed.words⟩
+
+/-- `Prover.prove` and `Prover.proveWeighted` with the Merkle digests `H`, of the prover's trees
+and of the verifier's run; the out-of-domain points, the claim's seed, the duplex and the grinds
+are over `F`. -/
+def proveWithHash {shape : Shape} (committed : Committed shape) (ask : Ask shape.n)
     (coins : List SwitchRandomness) (fuel : Nat) : M (Option Proof) :=
   match ladder shape.n shape.logInvRate with
   | some levels@(first :: _) => do
-    let claim := committed.claimAt point
+    let claim := committed.askClaim ask
     let oodPoints ← oodPointsWith F shape committed.commitment.root
-    let seed ← claimSeedWith F shape committed.commitment claim
-    let claims := inputClaims committed.commitment claim oodPoints
-    let verifier := verifyWhir levels claims
+    let seed ← claim.seedWith F shape committed.commitment
+    let claims := claim.claims committed.commitment oodPoints
+    let verifier := verifyWhirWith levels (WeightClaim.read claims)
     let lanes := levelLanes first committed.words.toArray committed.randomness
-    let prover := proveWhir levels lanes claims coins
+    let prover := proveWhirWith levels lanes (claims.map WeightClaim.table) coins
     let trees := [(committed.tree, shape.lanes)]
     match ← runFromWithHash H F fuel verifier (some prover) ⟨seed, [], none⟩ trees with
     | none => pure none
@@ -229,8 +314,18 @@ theorem commit_eq_withHash (shape : Shape) (words : Vector K (2 ^ shape.n))
 theorem prove_eq_withHash {shape : Shape} (committed : Committed shape) (point : Vector E shape.n)
     (coins : List SwitchRandomness) (fuel : Nat) :
     prove F committed point coins fuel =
-      proveWithHash (keccak256With F) F committed point coins fuel := by
-  simp only [prove, proveWithHash, runFrom_eq_withHash, run_eq_withHash]
+      proveWithHash (keccak256With F) F committed (.point point) coins fuel := by
+  simp only [prove, proveWithHash, runFrom_eq_withHash, run_eq_withHash, verifyWhir_eq_with,
+    LeanPcs.Prover.proveWhir_eq_with]
+  rfl
+
+/-- **The statement's weighted opening is the one with Keccak-256 for the hash.** -/
+theorem proveWeighted_eq_withHash {shape : Shape} (committed : Committed shape)
+    (weight : Vector E (2 ^ shape.n)) (binding : Vector UInt8 32)
+    (coins : List SwitchRandomness) (fuel : Nat) :
+    proveWeighted F committed weight binding coins fuel =
+      proveWithHash (keccak256With F) F committed (.weighted weight binding) coins fuel := by
+  simp only [proveWeighted, proveWithHash, runFrom_eq_withHash, run_eq_withHash]
   rfl
 
 end Prover
@@ -381,6 +476,24 @@ theorem claimSeedWith_natural (shape : Shape) (commitment : Commitment)
       claimSeedWith (fun x ↦ φ (F x)) shape commitment claim := by
   simp only [claimSeedWith, claimIvWith, hbind, keccak256With_natural φ hpure hbind]
 
+omit [LawfulMonad m] [LawfulMonad n] in
+/-- A monad morphism commutes with the weighted claim's seed. -/
+theorem weightedSeedWith_natural (shape : Shape) (commitment : Commitment)
+    (claim : WeightedClaim shape.n) :
+    φ (weightedSeedWith F shape commitment claim) =
+      weightedSeedWith (fun x ↦ φ (F x)) shape commitment claim := by
+  simp only [weightedSeedWith, hbind, keccak256With_natural φ hpure hbind]
+
+omit [LawfulMonad m] [LawfulMonad n] in
+/-- A monad morphism commutes with the seed of an opening. -/
+theorem AskClaim.seedWith_natural (shape : Shape) (commitment : Commitment)
+    (claim : AskClaim shape.n) :
+    φ (claim.seedWith F shape commitment) =
+      claim.seedWith (fun x ↦ φ (F x)) shape commitment := by
+  obtain ⟨_ | _, _⟩ := claim
+  · exact claimSeedWith_natural φ hpure hbind F shape commitment _
+  · exact weightedSeedWith_natural φ hpure hbind F shape commitment _
+
 /-- A monad morphism commutes with the out-of-domain points. -/
 theorem oodPointsWith_natural (shape : Shape) (root : Digest256) :
     φ (oodPointsWith F shape root) = oodPointsWith (fun x ↦ φ (F x)) shape root := by
@@ -435,12 +548,13 @@ theorem commitWithHash_natural (shape : Shape) (words : Vector K (2 ^ shape.n))
 
 /-- **A monad morphism commutes with the opening.** -/
 theorem proveWithHash_natural {shape : Shape} (committed : Committed shape)
-    (point : Vector E shape.n) (coins : List SwitchRandomness) (fuel : Nat) :
-    φ (proveWithHash H F committed point coins fuel) =
-      proveWithHash (fun x ↦ φ (H x)) (fun x ↦ φ (F x)) committed point coins fuel := by
+    (ask : Ask shape.n) (coins : List SwitchRandomness) (fuel : Nat) :
+    φ (proveWithHash H F committed ask coins fuel) =
+      proveWithHash (fun x ↦ φ (H x)) (fun x ↦ φ (F x)) committed ask coins fuel := by
   unfold proveWithHash
   split
-  · simp only [hbind, oodPointsWith_natural φ hpure hbind, claimSeedWith_natural φ hpure hbind,
+  · simp only [hbind, oodPointsWith_natural φ hpure hbind,
+      AskClaim.seedWith_natural φ hpure hbind,
       runFromWithHash_natural φ hpure hbind]
     refine bind_congr fun _ ↦ bind_congr fun _ ↦ bind_congr fun r ↦ ?_
     split

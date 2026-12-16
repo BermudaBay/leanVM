@@ -88,7 +88,7 @@ end LazyEqOn
 /-- **The opening draws the prover's coins late with the same law**, on a base in which a coin
 reads no state. -/
 theorem lazyEqOn_lazyProve (hfree : CoinFree base) (shape : Shape) (commitment : Commitment)
-    (claim : PcsClaim shape.n) (firstLevels : Array (Array Digest256))
+    (claim : AskClaim shape.n) (firstLevels : Array (Array Digest256))
     (usedWords : List E × List E → Vector K (2 ^ shape.n)) :
     LazyEqOn base (lazyOps.lift (Rpm.liftCoins (sampleCommitRandomness shape)) >>= fun r ↦
         lazyProve lazyOps shape commitment claim firstLevels (some r) usedWords)
@@ -107,7 +107,7 @@ theorem lazyEqOn_lazyProve (hfree : CoinFree base) (shape : Shape) (commitment :
 
 /-- **The game draws the prover's coins late with the same law**, on a base in which a coin reads
 no state. -/
-theorem lazyEqOn_lazyGame (hfree : CoinFree base) (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem lazyEqOn_lazyGame (hfree : CoinFree base) (distinguisher : AskDistinguisher) :
     LazyEqOn base (lazyGame false realPick distinguisher)
       (lazyGame true realPick distinguisher) := by
   unfold lazyGame lazyWorldWith
@@ -158,7 +158,7 @@ theorem coinFree_loggedBase : CoinFree loggedBase := by
 /-- **The Merkle-lazy world with its log draws the prover's coins late with the same law**: the
 bit and the log of `lazyWorldLogged` are those of the game that draws the coins of `commit` and of
 `prove` together in `prove`. -/
-theorem lazyWorldLogged_evalDistEq (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem lazyWorldLogged_evalDistEq (distinguisher : AskDistinguisher) :
     lazyWorldLogged distinguisher =ᵈ
       (fun r ↦ (r.1.1, r.2.2)) <$>
         ((simulateQ (lazyImpl loggedBase) (lazyGame true realPick distinguisher)).run'

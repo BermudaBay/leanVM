@@ -1,6 +1,6 @@
 module
 
-public import Security.LeanPcsZeroKnowledge
+public import Security.LeanPcsZeroKnowledgeWeighted
 public import LeanVM.Pcs.Zk.WithHash
 public import LeanVM.Protocol.Rpm.RpmRelabel
 public import Common.Probability
@@ -9,6 +9,10 @@ import Common.Lemmas
 
 /-!
 # The zero-knowledge real world in the two-oracle random-oracle model
+
+The proof runs on a distinguisher that asks an opening at a point or on a public weight
+(`AskDistinguisher`); the statements' distinguishers are such (`toAsk`) with their real worlds
+(`realWorld_eq_ask`, `realWorldWeighted_eq_ask`).
 
 The real world of `LeanPcs.ZeroKnowledge` (`realWorld`) is a game of the two-oracle transfer
 (`Common.keccak256_transfer2`) whose adversary part is the whole game: the distinguisher's three
@@ -39,33 +43,117 @@ open LeanVM.Protocol.Compile LeanVM.Protocol.Verifier
 open OracleComp OracleSpec
 open scoped ENNReal
 
+/-! ## A distinguisher that asks an opening -/
+
+/-- **What a distinguisher chooses**: the shape, the words, and from the commitment what it asks
+opened (`Ask`) and how it decides from the proof. -/
+structure AskChoice where
+  shape : Shape
+  words : Vector K (2 ^ shape.n)
+  chooseAsk : Commitment → Rpm.Comp (Ask shape.n × (Option Proof → Rpm.Comp Bool))
+
+/-- A distinguisher that asks an opening at a point or on a public weight. -/
+abbrev AskDistinguisher : Type := Rpm.Comp AskChoice
+
+/-- The distinguisher makes at most `Q` calls of `π` and `π⁻¹` on every path. -/
+def AskDistinguisher.CallsAtMost (distinguisher : AskDistinguisher) (Q : Nat) : Prop :=
+  distinguisher.QueryCostWithin Rpm.permutationCallCost Q fun choice rest ↦
+    ∀ commitment, (choice.chooseAsk commitment).QueryCostWithin Rpm.permutationCallCost rest
+      fun (_, decide) left ↦ ∀ proof, (decide proof).QueryCostAtMost Rpm.permutationCallCost left
+
+/-- A computation's cost before a continuation, its value mapped. -/
+theorem queryCostWithin_map {Q : Type} {A : Q → Type} {α β : Type} (cost : Q → Nat)
+    (f : α → β) {next' : α → Nat → Prop} {next : β → Nat → Prop}
+    (h : ∀ a r, next' a r → next (f a) r) :
+    ∀ (c : Rpm.Free Q A α) (B : Nat), c.QueryCostWithin cost B next' →
+      (f <$> c).QueryCostWithin cost B next
+  | .pure a, B, hc => h a B hc
+  | .query _ k, _, hc => ⟨hc.1, fun r ↦ queryCostWithin_map cost f h (k r) _ (hc.2 r)⟩
+
+/-- The point distinguisher's choice, asking the value at its point. -/
+def _root_.LeanPcs.ZeroKnowledgeChoice.toAsk (choice : ZeroKnowledgeChoice) : AskChoice :=
+  ⟨choice.shape, choice.words, fun commitment ↦
+    (fun (point, decide) ↦ (.point point, decide)) <$> choice.choosePoint commitment⟩
+
+/-- The weighted distinguisher's choice, asking the sum on its weight. -/
+def _root_.LeanPcs.WeightedZeroKnowledgeChoice.toAsk (choice : WeightedZeroKnowledgeChoice) :
+    AskChoice :=
+  ⟨choice.shape, choice.words, fun commitment ↦
+    (fun ((weight, binding), decide) ↦ (.weighted weight binding, decide)) <$>
+      choice.chooseWeight commitment⟩
+
+/-- **A point distinguisher asks openings at points.** -/
+abbrev _root_.LeanPcs.ZeroKnowledgeDistinguisher.toAsk
+    (distinguisher : ZeroKnowledgeDistinguisher) : AskDistinguisher :=
+  ZeroKnowledgeChoice.toAsk <$> distinguisher
+
+/-- **A weighted distinguisher asks openings on weights.** -/
+abbrev _root_.LeanPcs.WeightedZeroKnowledgeDistinguisher.toAsk
+    (distinguisher : WeightedZeroKnowledgeDistinguisher) : AskDistinguisher :=
+  WeightedZeroKnowledgeChoice.toAsk <$> distinguisher
+
+/-- The point distinguisher's calls are those of the one that asks. -/
+theorem _root_.LeanPcs.ZeroKnowledgeDistinguisher.CallsAtMost.toAsk
+    {distinguisher : ZeroKnowledgeDistinguisher} {Q : Nat}
+    (h : distinguisher.CallsAtMost Q) : distinguisher.toAsk.CallsAtMost Q :=
+  queryCostWithin_map _ _ (fun _ _ hc commitment ↦
+    queryCostWithin_map _ _ (by rintro ⟨_, _⟩ _ h; exact h) _ _ (hc commitment)) _ _ h
+
+/-- The weighted distinguisher's calls are those of the one that asks. -/
+theorem _root_.LeanPcs.WeightedZeroKnowledgeDistinguisher.CallsAtMost.toAsk
+    {distinguisher : WeightedZeroKnowledgeDistinguisher} {Q : Nat}
+    (h : distinguisher.CallsAtMost Q) : distinguisher.toAsk.CallsAtMost Q :=
+  queryCostWithin_map _ _ (fun _ _ hc commitment ↦
+    queryCostWithin_map _ _ (by rintro ⟨_, _⟩ _ h; exact h) _ _ (hc commitment)) _ _ h
+
 /-! ## The real world with Keccak-256 a call -/
 
 /-- **The real world, its hash and permutation given**, in any monad: the distinguisher and the
 coins run through `lift`, the honest prover with the Merkle hash `H` and the permutation `F`. -/
 def realWorldWith {m : Type → Type} [Monad m] (H : Bytes → m Digest256)
     (F : KeccakState → m KeccakState) (lift : ∀ {α : Type}, Rpm.Comp α → m α)
-    (distinguisher : ZeroKnowledgeDistinguisher) : m Bool := do
+    (distinguisher : AskDistinguisher) : m Bool := do
   let choice ← lift distinguisher
   if choice.shape.Valid then
     let randomness ← lift (Rpm.liftCoins (sampleCommitRandomness choice.shape))
     match ← LeanPcs.Prover.commitWithHash H F choice.shape choice.words randomness with
     | none => pure false
     | some committed =>
-      let (point, decide) ← lift (choice.choosePoint committed.commitment)
+      let (ask, decide) ← lift (choice.chooseAsk committed.commitment)
       let coins ← lift (Rpm.liftCoins (sampleProveRandomness choice.shape))
-      lift (decide (← LeanPcs.Prover.proveWithHash H F committed point coins proverFuel))
+      lift (decide (← LeanPcs.Prover.proveWithHash H F committed ask coins proverFuel))
   else
     pure false
 
-/-- **The statement's real world** is `realWorldWith` at Keccak-256 over the model's `π`. -/
-theorem realWorld_eq_with (distinguisher : ZeroKnowledgeDistinguisher) :
-    realWorld distinguisher =
-      realWorldWith (keccak256With Rpm.queryPermutation) Rpm.queryPermutation (fun c ↦ c)
-        distinguisher := by
+/-- **The real world of a distinguisher that asks**, over the model's `π`. -/
+abbrev realWorldAsk (distinguisher : AskDistinguisher) : Rpm.Comp Bool :=
+  realWorldWith (keccak256With Rpm.queryPermutation) Rpm.queryPermutation (fun c ↦ c)
+    distinguisher
+
+/-- **The statement's real world** is that of the distinguisher asking at its points. -/
+theorem realWorld_eq_ask (distinguisher : ZeroKnowledgeDistinguisher) :
+    realWorld distinguisher = realWorldAsk distinguisher.toAsk := by
   simp only [realWorld, realWorldWith, LeanPcs.Prover.commit_eq_withHash,
-    LeanPcs.Prover.prove_eq_withHash]
-  rfl
+    LeanPcs.Prover.prove_eq_withHash, ZeroKnowledgeDistinguisher.toAsk,
+    ZeroKnowledgeChoice.toAsk, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
+  refine bind_congr fun choice ↦ ?_
+  split
+  · refine bind_congr fun _ ↦ bind_congr fun c ↦ ?_
+    rcases c with _ | _ <;> rfl
+  · rfl
+
+/-- **The weighted statement's real world** is that of the distinguisher asking on its weights. -/
+theorem realWorldWeighted_eq_ask (distinguisher : WeightedZeroKnowledgeDistinguisher) :
+    realWorldWeighted distinguisher = realWorldAsk distinguisher.toAsk := by
+  simp only [realWorldWeighted, realWorldWith, LeanPcs.Prover.commit_eq_withHash,
+    LeanPcs.Prover.proveWeighted_eq_withHash, WeightedZeroKnowledgeDistinguisher.toAsk,
+    WeightedZeroKnowledgeChoice.toAsk, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply,
+    pure_bind]
+  refine bind_congr fun choice ↦ ?_
+  split
+  · refine bind_congr fun _ ↦ bind_congr fun c ↦ ?_
+    rcases c with _ | _ <;> rfl
+  · rfl
 
 section Natural
 
@@ -76,7 +164,7 @@ variable {m n : Type → Type} [Monad m] [Monad n] [LawfulMonad m] [LawfulMonad 
 include hpure hbind in
 /-- **A monad morphism commutes with `realWorldWith`.** -/
 theorem realWorldWith_natural (H : Bytes → m Digest256) (F : KeccakState → m KeccakState)
-    (lift : ∀ {α : Type}, Rpm.Comp α → m α) (distinguisher : ZeroKnowledgeDistinguisher) :
+    (lift : ∀ {α : Type}, Rpm.Comp α → m α) (distinguisher : AskDistinguisher) :
     φ (realWorldWith H F lift distinguisher) =
       realWorldWith (fun x ↦ φ (H x)) (fun x ↦ φ (F x)) (fun c ↦ φ (lift c)) distinguisher := by
   simp only [realWorldWith, hbind]
@@ -87,7 +175,7 @@ theorem realWorldWith_natural (H : Bytes → m Digest256) (F : KeccakState → m
     rcases c with _ | committed
     · exact hpure _
     · simp only [hbind]
-      refine bind_congr fun ⟨point, decide⟩ ↦ ?_
+      refine bind_congr fun ⟨ask, decide⟩ ↦ ?_
       simp only [LeanPcs.Prover.proveWithHash_natural φ hpure hbind]
   · exact hpure _
 
@@ -113,7 +201,7 @@ def askZ : (q : Rpm.Query) → OracleComp ZSpec q.Answer
 def liftZ {α : Type} (c : Rpm.Comp α) : OracleComp ZSpec α := c.interp askZ
 
 /-- **The real world with Keccak-256 a call**, on lanes. -/
-def zkGame (distinguisher : ZeroKnowledgeDistinguisher) : OracleComp ZSpec Bool :=
+def zkGame (distinguisher : AskDistinguisher) : OracleComp ZSpec Bool :=
   realWorldWith callH callPi liftZ distinguisher
 
 /-! ## On bytes: the transfer's adversary -/
@@ -128,13 +216,13 @@ def toRSpec : QueryImpl ZSpec (OracleComp LeanVM.RpmVcv.RSpec)
   | .inr (.inr q) => LeanVM.RpmVcv.relP q
 
 /-- **The transfer's adversary**: the whole real world, on bytes. -/
-def zkAdversary (distinguisher : ZeroKnowledgeDistinguisher) :
+def zkAdversary (distinguisher : AskDistinguisher) :
     OracleComp LeanVM.RpmVcv.RSpec Bool :=
   simulateQ toRSpec (zkGame distinguisher)
 
 /-- **The transfer game** of the real world: nothing before, the whole game as the adversary,
 nothing after. -/
-def zkTransferGame (distinguisher : ZeroKnowledgeDistinguisher) :
+def zkTransferGame (distinguisher : AskDistinguisher) :
     OracleComp LeanVM.RpmVcv.D2Spec Bool :=
   Common.rpmGame2 (pure ()) (fun _ ↦ zkAdversary distinguisher) (fun _ a ↦ pure a)
 
@@ -142,7 +230,7 @@ def zkTransferGame (distinguisher : ZeroKnowledgeDistinguisher) :
 runs with the indifferentiability simulator (`Common.simulator2`) answering its calls of `π` and
 `π⁻¹`; its Merkle hashing is the random oracle `H`; the simulator answers from `H` at the end of a
 padded sponge path and from the random function `F` elsewhere. -/
-noncomputable def romWorld (distinguisher : ZeroKnowledgeDistinguisher) : ProbComp Bool :=
+noncomputable def romWorld (distinguisher : AskDistinguisher) : ProbComp Bool :=
   Common.romRun2 (Common.advS2 Common.keccakPadding Common.KState.zero (zkAdversary distinguisher))
 
 /-! ## The calls -/
@@ -164,9 +252,9 @@ structure HonestCalls : Prop where
         zCost (2 ^ 81)
   prove : ∀ shape : Shape, shape.Valid → ∀ committed : LeanPcs.Prover.Committed shape,
     committed.randomness ∈ support (sampleCommitRandomness shape).toProbComp →
-    ∀ (point : Vector E shape.n), ∀ coins ∈ support (sampleProveRandomness shape).toProbComp,
+    ∀ (ask : Ask shape.n), ∀ coins ∈ support (sampleProveRandomness shape).toProbComp,
       Common.QueryCostAtMost
-        (LeanPcs.Prover.proveWithHash callH callPi committed point coins proverFuel) zCost (2 ^ 81)
+        (LeanPcs.Prover.proveWithHash callH callPi committed ask coins proverFuel) zCost (2 ^ 81)
 
 /-! ### Costs through the pieces -/
 
@@ -240,7 +328,7 @@ theorem randomness_of_mem_support {shape : Shape} {words : Vector K (2 ^ shape.n
 
 /-- **The game's permutation calls** on lanes: the distinguisher's `Q` and the honest prover's
 `2^82`. -/
-theorem zkGame_cost (calls : HonestCalls) {distinguisher : ZeroKnowledgeDistinguisher} {Q : Nat}
+theorem zkGame_cost (calls : HonestCalls) {distinguisher : AskDistinguisher} {Q : Nat}
     (hD : distinguisher.CallsAtMost Q) :
     Common.QueryCostAtMost (zkGame distinguisher) zCost (Q + 2 ^ 82) := by
   unfold zkGame realWorldWith
@@ -253,10 +341,10 @@ theorem zkGame_cost (calls : HonestCalls) {distinguisher : ZeroKnowledgeDistingu
     rcases c with _ | committed
     · trivial
     · refine liftZ_bind_cost _ rest (2 ^ 81) _ (hrest committed.commitment) _
-        fun ⟨point, decide⟩ left hleft ↦ ?_
+        fun ⟨ask, decide⟩ left hleft ↦ ?_
       refine liftZ_liftCoins_bind_cost _ _ _ fun coins hcoins ↦ ?_
       have hrand := randomness_of_mem_support hc
-      refine ((calls.prove _ hvalid committed (hrand ▸ hr) point coins hcoins).bind
+      refine ((calls.prove _ hvalid committed (hrand ▸ hr) ask coins hcoins).bind
         (b := left) fun proof ↦ liftZ_cost _ _ (hleft proof)).mono (by omega)
   · trivial
 
@@ -297,7 +385,7 @@ theorem cost_advEmbed (t : LeanVM.RpmVcv.RSpec.Domain) :
 
 /-- **The transfer game's permutation calls**: the distinguisher's `Q` and the honest prover's
 `2^82`. -/
-theorem zkTransferGame_cost (calls : HonestCalls) {distinguisher : ZeroKnowledgeDistinguisher}
+theorem zkTransferGame_cost (calls : HonestCalls) {distinguisher : AskDistinguisher}
     {Q : Nat} (hD : distinguisher.CallsAtMost Q) :
     Common.QueryCostAtMost (zkTransferGame distinguisher)
       (Common.queryCost2 (Dg := Common.DigestBytes) Common.keccakPadding) (Q + 2 ^ 82) := by
@@ -317,9 +405,9 @@ def toModel : QueryImpl ZSpec (OracleComp Common.RandomPermutationOracles)
   | .inr (.inr q) => liftM (Common.RandomPermutationOracles.query (.inr q))
 
 /-- **The statement's real world, read in VCVio, is the game with Keccak-256 the sponge.** -/
-theorem toOracleComp_realWorld (distinguisher : ZeroKnowledgeDistinguisher) :
-    Rpm.toOracleComp (realWorld distinguisher) = simulateQ toModel (zkGame distinguisher) := by
-  rw [realWorld_eq_with, zkGame,
+theorem toOracleComp_realWorld (distinguisher : AskDistinguisher) :
+    Rpm.toOracleComp (realWorldAsk distinguisher) = simulateQ toModel (zkGame distinguisher) := by
+  rw [zkGame,
     realWorldWith_natural (fun x ↦ Rpm.toOracleComp x) (fun _ ↦ rfl) Rpm.toOracleComp_bind,
     realWorldWith_natural (fun x ↦ simulateQ toModel x) (fun _ ↦ simulateQ_pure _ _)
       (fun _ _ ↦ simulateQ_bind _ _ _)]
@@ -379,10 +467,11 @@ theorem relabel {α : Type} (X : OracleComp ZSpec α) (s : Common.PermutationEdg
     exact h
 
 /-- **The real world is the transfer game's real world**, in distribution. -/
-theorem realWorld_evalDistEq (distinguisher : ZeroKnowledgeDistinguisher) :
-    Common.runWithRandomPermutation (Rpm.toOracleComp (realWorld distinguisher)) =ᵈ
+theorem realWorld_evalDistEq (distinguisher : AskDistinguisher) :
+    Common.runWithRandomPermutation (Rpm.toOracleComp (realWorldAsk distinguisher)) =ᵈ
       Common.realGame2 Common.keccakPadding Common.KState.zero (zkTransferGame distinguisher) := by
-  have h1 : Rpm.toOracleComp (realWorld distinguisher) = simulateQ toModel (zkGame distinguisher) :=
+  have h1 : Rpm.toOracleComp (realWorldAsk distinguisher) =
+      simulateQ toModel (zkGame distinguisher) :=
     toOracleComp_realWorld distinguisher
   rw [h1, Common.runWithRandomPermutation, LeanVM.RpmVcv.realGame2_eq, zkTransferGame,
     Common.rpmGame2, ← QueryImpl.simulateQ_compose]
@@ -396,16 +485,16 @@ theorem realWorld_evalDistEq (distinguisher : ZeroKnowledgeDistinguisher) :
 of `π` and `π⁻¹` and an honest prover of at most `2^82` (`HonestCalls`), the real world against the
 lazily sampled permutation and `romWorld` output `true` with probabilities within
 `(Q + 2^82)² / 2^508`, both ways. -/
-theorem real_close_rom2 (calls : HonestCalls) (distinguisher : ZeroKnowledgeDistinguisher)
+theorem real_close_rom2 (calls : HonestCalls) (distinguisher : AskDistinguisher)
     (Q : Nat) (hD : distinguisher.CallsAtMost Q) :
-    ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorld distinguisher)) (· = true)) ≤
+    ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorldAsk distinguisher)) (· = true)) ≤
         Pr{let b ← romWorld distinguisher}[b = true] + ((Q + 2 ^ 82 : ℕ) ^ 2 : ℝ≥0∞) / 2 ^ 508 ∧
       Pr{let b ← romWorld distinguisher}[b = true] ≤
-        ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorld distinguisher)) (· = true)) +
+        ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorldAsk distinguisher)) (· = true)) +
           ((Q + 2 ^ 82 : ℕ) ^ 2 : ℝ≥0∞) / 2 ^ 508 := by
   obtain ⟨h1, h2⟩ := Common.keccak256_transfer2 (pure ()) (fun _ ↦ zkAdversary distinguisher)
     (fun _ a ↦ pure a) (fun _ _ ↦ trivial) (Q + 2 ^ 82) (zkTransferGame_cost calls hD) (· = true)
-  have hr : ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorld distinguisher)) (· = true)) =
+  have hr : ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorldAsk distinguisher)) (· = true)) =
       Pr{let b ← (Common.realGame2 Common.keccakPadding Common.KState.zero
         (zkTransferGame distinguisher))}[b = true] := by
     rw [Rpm.Pr_run]
@@ -434,16 +523,16 @@ theorem hashCost_zCost : Calls.HashCost zCost callH callPi where
 theorem honestCalls : HonestCalls where
   commit shape h words randomness _ :=
     (Calls.commitWithHash_le hashCost_zCost h words randomness).mono (by norm_num)
-  prove shape h committed _ point coins _ :=
-    (Calls.proveWithHash_le hashCost_zCost h committed point coins).mono (by norm_num)
+  prove shape h committed _ ask coins _ :=
+    (Calls.proveWithHash_le hashCost_zCost h committed ask coins).mono (by norm_num)
 
 /-- **From the real world to `H1`**: `real_close_rom2` with the honest prover's calls counted. -/
-theorem real_close_rom2' (distinguisher : ZeroKnowledgeDistinguisher) (Q : Nat)
+theorem real_close_rom2' (distinguisher : AskDistinguisher) (Q : Nat)
     (hD : distinguisher.CallsAtMost Q) :
-    ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorld distinguisher)) (· = true)) ≤
+    ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorldAsk distinguisher)) (· = true)) ≤
         Pr{let b ← romWorld distinguisher}[b = true] + ((Q + 2 ^ 82 : ℕ) ^ 2 : ℝ≥0∞) / 2 ^ 508 ∧
       Pr{let b ← romWorld distinguisher}[b = true] ≤
-        ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorld distinguisher)) (· = true)) +
+        ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorldAsk distinguisher)) (· = true)) +
           ((Q + 2 ^ 82 : ℕ) ^ 2 : ℝ≥0∞) / 2 ^ 508 :=
   real_close_rom2 honestCalls distinguisher Q hD
 

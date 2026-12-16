@@ -12,7 +12,8 @@ public import LeanVM.Pcs.Zk.Linear
 `0`, for every set of claims that hold of the words and every coins of the shapes the honest
 prover draws (`LaneRandomness.Fits`, `CoinsFit`). Every round polynomial, every out-of-domain value,
 every opening (the completed leaves at the last level, `P_answer(x) = P_g(x) + γ* P_F(x)`) and the
-terminal check pass, whatever the challenges.
+terminal check pass, whatever the challenges. `follows_verifyWhirWith` is the same for claims on
+any weights of `n` variables (`WeightClaim`), of which the claims at points are a case.
 -/
 
 @[expose] public section
@@ -21,9 +22,10 @@ namespace LeanPcs.Complete
 
 open LeanVM LeanVM.Parameters LeanVM.Semantics LeanVM.Protocol LeanVM.Protocol.KeccakHash
 open LeanVM.Protocol.Compile LeanVM.Protocol.Verifier
-open LeanPcs.Prover (LaneRandomness SwitchRandomness levelLanes encodeFirst proveWhir laneWeights
-  inputWeights messageLanes laneMask)
+open LeanPcs.Prover (LaneRandomness SwitchRandomness levelLanes encodeFirst proveWhir proveWhirWith
+  laneWeights inputWeights messageLanes laneMask)
 open Finset
+open LeanVM.Protocol.Whir.Sound (IsMultiaffine)
 
 /-! ## Level `0` -/
 
@@ -126,20 +128,21 @@ theorem switchCoins_of_coinsFit {levels : List Level} {coins : List SwitchRandom
 
 /-! ## Perfect completeness -/
 
-/-- **Perfect completeness of the opening, as a simulation.** On a valid shape with the levels
-`levels`, for words, coins of the honest prover's shapes and claims `(point, value)` on `n`
-variables that hold of the words, the honest prover's program follows the verifier's from the
-commitment of level `0` to the lanes of the words. -/
-theorem follows_verifyWhir {shape : Shape} (hs : shape.Valid) {levels : List Level}
+/-- **Perfect completeness of the opening on any weights, as a simulation.** On a valid shape
+with the levels `levels`, for words, coins of the honest prover's shapes and claims on weights of
+`n` variables (`WeightClaim.OK`) that hold of the words, the honest prover's program follows the
+verifier's from the commitment of level `0` to the lanes of the words. -/
+theorem follows_verifyWhirWith {shape : Shape} (hs : shape.Valid) {levels : List Level}
     {first : Level} (hl : ladder shape.n shape.logInvRate = some levels)
     (hfirst : levels.head? = some first) (words : Vector K (2 ^ shape.n))
-    (rc : LaneRandomness K) (hrc : rc.Fits first) (claims : List (List E × E))
-    (hcl : ∀ c ∈ claims, c.1.length = shape.n ∧
-      multilinearEval (words.toList.map ofK) c.1 = c.2)
+    (rc : LaneRandomness K) (hrc : rc.Fits first) (claims : List WeightClaim)
+    (hcl : ∀ c ∈ claims, c.OK shape.n ∧
+      ∑ t ∈ range (2 ^ shape.n), c.table.getD t 0 * (words.toList.map ofK).getD t 0 = c.value)
     (coins : List SwitchRandomness) (hco : CoinsFit levels coins) :
     Follows (fun _ _ _ ↦ True)
-      (proveWhir levels (levelLanes first words.toArray rc) claims coins)
-      (verifyWhir levels claims)
+      (proveWhirWith levels (levelLanes first words.toArray rc) (claims.map WeightClaim.table)
+        coins)
+      (verifyWhirWith levels (WeightClaim.read claims))
       [(first.logDomain, shape.lanes, shape.lanes,
         encodeFirst first (levelLanes first words.toArray rc))] := by
   obtain ⟨levels', hl', hfacts⟩ := ladder_facts hs
@@ -155,8 +158,11 @@ theorem follows_verifyWhir {shape : Shape} (hs : shape.Valid) {levels : List Lev
     hfacts.first first (by simp)
   have hok : LevelsOK (first :: levels) := levelsOK_of_ladderFacts hfacts
   have hn : first.fold + first.mainVars = shape.n := by omega
-  have hclaimsLen : ∀ c ∈ claims, c.1.length = shape.n := fun c hc ↦ (hcl c hc).1
-  simp only [proveWhir, verifyWhir_eq]
+  have hclaimsOK : ∀ c ∈ claims, c.OK shape.n := fun c hc ↦ (hcl c hc).1
+  have hread : ∀ c ∈ WeightClaim.read claims, IsMultiaffine shape.n c.1 := fun c hc ↦ by
+    obtain ⟨c', hc', rfl⟩ := List.mem_map.mp hc
+    exact (hclaimsOK c' hc').multiaffine
+  simp only [proveWhirWith, verifyWhirWith_eq]
   refine follows_whirLevels shape.n (first :: levels) 0 coins _ [] _ _ _ first rfl hok
     (switchCoins_of_coinsFit hco) ?_
   have hlast : decide ((first :: levels).length = 1) = false := by
@@ -179,22 +185,25 @@ theorem follows_verifyWhir {shape : Shape} (hs : shape.Valid) {levels : List Lev
   have hN : (2 ^ first.mainVars + first.auxLen) * 2 ^ first.fold = 2 ^ shape.n := by
     rw [hfirstAux, add_zero, ← pow_add, hfirstVars]
   refine ⟨rfl, by rw [List.length_map, LeanPcs.Calls.levelLanes_length], fun lane hlane ↦ ?_,
-    fun ε ↦ inputState_before claims ε hclaimsLen hn hfirstAux, fun ε ↦ ?_, fun ε ↦ ?_,
+    fun ε ↦ inputStateWith_before _ ε hread hn hfirstAux, fun ε ↦ ?_, fun ε ↦ ?_,
     ⟨shape.lanes, encodeFirst first lanesK, by simp, fun x hx ↦ ?_⟩, fun h ↦ by cases h⟩
   · obtain ⟨lane', hlane', rfl⟩ := List.mem_map.mp hlane
     rw [List.length_map]
     exact length_levelLanes_lane first _ rc hrc lane' hlane'
-  · rw [Prover.inputWeights_eq claims ε hclaimsLen hn, hN]
-  · rw [Prover.inputWeights_eq claims ε hclaimsLen hn, ← hN, hlanes,
-      sum_dot_laneWeights first _ _ rcE hfitsE (by simp) (by simp [hN]), hN, claim_inputState]
+  · rw [Prover.inputWeightsWith_eq claims ε hclaimsOK hn, hN]
+  · rw [Prover.inputWeightsWith_eq claims ε hclaimsOK hn, ← hN, hlanes,
+      sum_dot_laneWeights first _ _ rcE hfitsE (by simp) (by simp [hN]), hN, claim_inputStateWith]
     have hden : ∀ t ∈ range (2 ^ shape.n),
-        ((List.range (2 ^ shape.n)).map ((inputState claims ε).denote first)).getD t 0 *
+        ((List.range (2 ^ shape.n)).map
+          ((inputStateWith (WeightClaim.read claims) ε).denote first)).getD t 0 *
           (words.toArray.map ofK).getD t 0 =
-        (inputState claims ε).denote first t * (words.toList.map ofK).getD t 0 := by
+        (inputStateWith (WeightClaim.read claims) ε).denote first t *
+          (words.toList.map ofK).getD t 0 := by
       intro t ht
       have ht' : t < 2 ^ shape.n := mem_range.mp ht
       simp [ht', List.getD_eq_getElem?_getD, Array.getD_eq_getD_getElem?]
-    rw [sum_congr rfl hden, sum_denote_inputState claims ε hclaimsLen hn _ (by simp)]
+    rw [sum_congr rfl hden, sum_denote_inputStateWith claims ε hclaimsOK hn, WeightClaim.read,
+      List.length_map, weightedSum_map]
     exact weightedSum_congr _ _ fun c hc ↦ (hcl c hc).2.symm
   · have hfold : shape.lanes = lanesK.length := by
       rw [LeanPcs.Calls.levelLanes_length, Shape.lanes, hfirstFold]
@@ -204,6 +213,42 @@ theorem follows_verifyWhir {shape : Shape} (hs : shape.Valid) {levels : List Lev
     simp only [leafLanes, ↓reduceIte, List.map_map]
     refine List.map_congr_left fun lane _ ↦ ?_
     exact ofK_c0_lanePoly first lane x
+
+/-- **Perfect completeness of the opening, as a simulation.** On a valid shape with the levels
+`levels`, for words, coins of the honest prover's shapes and claims `(point, value)` on `n`
+variables that hold of the words, the honest prover's program follows the verifier's from the
+commitment of level `0` to the lanes of the words: `follows_verifyWhirWith` at the weights
+`eq(point, ·)`. -/
+theorem follows_verifyWhir {shape : Shape} (hs : shape.Valid) {levels : List Level}
+    {first : Level} (hl : ladder shape.n shape.logInvRate = some levels)
+    (hfirst : levels.head? = some first) (words : Vector K (2 ^ shape.n))
+    (rc : LaneRandomness K) (hrc : rc.Fits first) (claims : List (List E × E))
+    (hcl : ∀ c ∈ claims, c.1.length = shape.n ∧
+      multilinearEval (words.toList.map ofK) c.1 = c.2)
+    (coins : List SwitchRandomness) (hco : CoinsFit levels coins) :
+    Follows (fun _ _ _ ↦ True)
+      (proveWhir levels (levelLanes first words.toArray rc) claims coins)
+      (verifyWhir levels claims)
+      [(first.logDomain, shape.lanes, shape.lanes,
+        encodeFirst first (levelLanes first words.toArray rc))] := by
+  have h := follows_verifyWhirWith hs hl hfirst words rc hrc (claims.map WeightClaim.ofPoint)
+    (fun c hc ↦ by
+      obtain ⟨c', hc', rfl⟩ := List.mem_map.mp hc
+      refine ⟨WeightClaim.ok_ofPoint c' (hcl c' hc').1, ?_⟩
+      show _ = c'.2
+      rw [← (hcl c' hc').2, Whir.Complete.multilinearEval_eq_sum shape.n _ _ (by simp)
+        (hcl c' hc').1]
+      refine sum_congr rfl fun t ht ↦ ?_
+      rw [WeightClaim.ofPoint, Whir.Complete.getD_eqKernel _ _ (by
+        rw [(hcl c' hc').1]; exact mem_range.mp ht), (hcl c' hc').1, mul_comm])
+    coins hco
+  have e1 : (claims.map WeightClaim.ofPoint).map WeightClaim.table = claims.map (eqKernel ·.1) := by
+    simp [List.map_map, Function.comp_def, WeightClaim.ofPoint]
+  have e2 : WeightClaim.read (claims.map WeightClaim.ofPoint) =
+      claims.map fun c ↦ (eqEval c.1, c.2) := by
+    simp [WeightClaim.read, List.map_map, Function.comp_def, WeightClaim.ofPoint]
+  rw [verifyWhir_eq_with, Prover.proveWhir_eq_with, ← e1, ← e2]
+  exact h
 
 end LeanPcs.Complete
 

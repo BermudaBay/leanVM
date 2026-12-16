@@ -9,7 +9,7 @@ The Merkle-lazy environment (`driveLazy`, with `expectedOpening` for the stopped
 every query of the prover's moves with `expectedOpening` of the history before it
 (`lazyProve_openings`): a query that counts is answered with the opening of the verifier's program,
 which is the one that `whirOpenings` reads off the challenges sampled so far (`Asks`,
-`asks_verifyWhir`), and a query that counts no more with `expectedOpening` itself.
+`asks_verifyWhirWith`), and a query that counts no more with `expectedOpening` itself.
 -/
 
 @[expose] public section
@@ -371,9 +371,10 @@ theorem asksP_whirLevels (levels : List Level) (rest : List Level) :
 /-- **The verifier's program asks the openings of `whirOpenings`**, from the commitment of level
 `0`: the positions it samples for level `i` are those that `whirOpenings` reads off its challenges,
 and it opens level `i` as commitment `i`. -/
-theorem asks_verifyWhir (first : Level) (rest : List Level) (claims : List (List E × E)) :
+theorem asks_verifyWhirWith (first : Level) (rest : List Level)
+    (claims : List ((List E → E) × E)) :
     Asks (A := List (List E)) (first :: rest) [first.logDomain] [] 0
-      (verifyWhir (first :: rest) claims) :=
+      (verifyWhirWith (first :: rest) claims) :=
   (asksP_whirLevels (first :: rest) rest first 0 _ [first.logDomain] [] rfl rfl
     fun ext j ↦ by rw [List.nil_append, Nat.zero_add]).asks
 
@@ -670,7 +671,7 @@ end Driver
 before it. -/
 theorem lazyProve_openings {shape : Shape} {first : Level}
     {rest : List Level} (hl : ladder shape.n shape.logInvRate = some (first :: rest))
-    (commitment : Commitment) (claim : PcsClaim shape.n) (firstLevels : Array (Array Digest256))
+    (commitment : Commitment) (claim : AskClaim shape.n) (firstLevels : Array (Array Digest256))
     (usedWords : List E × List E → Vector K (2 ^ shape.n)) {z : Option Proof × ProveView}
     (hz : z ∈ support (lazyProve lazyOps shape commitment claim firstLevels none usedWords)) :
     Openings (first :: rest) z.2.heard := by
@@ -683,7 +684,7 @@ theorem lazyProve_openings {shape : Shape} {first : Level}
   obtain ⟨⟨a, driver⟩, hdr, hz⟩ := mem_support_bind' hz
   have hok := interp_opOK (first :: rest) proverFuel _ _
     ⟨openings_nil _, fun _ ↦ (dasks_of_not_awaiting _ (by rfl)).mpr
-      (asks_verifyWhir first rest _)⟩ _ hdr
+      (asks_verifyWhirWith first rest _)⟩ _ hdr
   dsimp only at hz
   split at hz
   · obtain rfl := mem_support_pure' hz

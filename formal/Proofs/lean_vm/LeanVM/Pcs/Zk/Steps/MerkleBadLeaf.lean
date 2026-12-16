@@ -49,9 +49,9 @@ def coinsInput {shape : Shape} (words : Vector K (2 ^ shape.n))
 /-- **The matrices the honest prover commits against the answers of a history**, the oracle of
 level `0` first. A matrix committed after the history's last answer is the one committed against
 zero challenges. -/
-def wordsAlong {n : Nat} (levels : List Level) (claims : List (List E × E)) (history : History)
+def wordsAlong {n : Nat} (levels : List Level) (weights : List (List E)) (history : History)
     (input : ProverInput n) : List Word :=
-  (iopRun levels claims (answersOf history) input).words
+  (iopRun levels weights (answersOf history) input).words
 
 /-- **The bound on an unopened leaf**: `2^-832`, as level `0` has at least `16` lanes of `K` and
 the folded seeds are in `E`. -/
@@ -126,7 +126,7 @@ outside `avoid` and an event `R` that the messages fix, `R` holds and row `x` of
 target with probability at most `1 / B` times that of `R`, for `B` changes or more. -/
 theorem row_unpredictable_of_family {shape : Shape} {first : Level} {rest : List Level}
     (hlevels : ladder shape.n shape.logInvRate = some (first :: rest))
-    (claims : List (List E × E)) (words : Vector K (2 ^ shape.n)) (history : History) (i x : Nat)
+    (weights : List (List E)) (words : Vector K (2 ^ shape.n)) (history : History) (i x : Nat)
     (avoid : List Nat) (target : List Word → List K)
     (htarget : ∀ W W' : List Word, W.length = W'.length →
       (∀ j, j ≠ i → W.getD j (fun _ ↦ []) = W'.getD j fun _ ↦ []) →
@@ -135,31 +135,31 @@ theorem row_unpredictable_of_family {shape : Shape} {first : Level} {rest : List
     (hR : ∀ c c' : LaneRandomness K × List SwitchRandomness,
       (coinsInput words c).WellFormed (first :: rest) →
       (coinsInput words c').WellFormed (first :: rest) →
-      iopMessages (first :: rest) claims (answersOf history) (coinsInput words c) =
-        iopMessages (first :: rest) claims (answersOf history) (coinsInput words c') →
+      iopMessages (first :: rest) weights (answersOf history) (coinsInput words c) =
+        iopMessages (first :: rest) weights (answersOf history) (coinsInput words c') →
       (R c ↔ R c'))
     {N : Type} [Fintype N] (e : N → LaneRandomness K × List SwitchRandomness)
     (hwf : ∀ y, (zeroWordsInput (e y) : ProverInput shape.n).WellFormed (first :: rest))
-    (hsilent : ∀ y, iopTranscript (first :: rest) claims (answersOf history)
+    (hsilent : ∀ y, iopTranscript (first :: rest) weights (answersOf history)
       (zeroWordsInput (e y) : ProverInput shape.n) = 0)
-    (hother : ∀ y j, j ≠ i → ∀ x', ∀ k ∈ ((wordsAlong (first :: rest) claims history
+    (hother : ∀ y j, j ≠ i → ∀ x', ∀ k ∈ ((wordsAlong (first :: rest) weights history
       (zeroWordsInput (e y) : ProverInput shape.n)).getD j fun _ ↦ []) x', k = 0)
-    (havoid : ∀ y, ∀ a ∈ avoid, ∀ k ∈ ((wordsAlong (first :: rest) claims history
+    (havoid : ∀ y, ∀ a ∈ avoid, ∀ k ∈ ((wordsAlong (first :: rest) weights history
       (zeroWordsInput (e y) : ProverInput shape.n)).getD i fun _ ↦ []) a, k = 0)
-    (hinj : ∀ y y', (∀ k, (((wordsAlong (first :: rest) claims history
+    (hinj : ∀ y y', (∀ k, (((wordsAlong (first :: rest) weights history
         (zeroWordsInput (e y) : ProverInput shape.n)).getD i fun _ ↦ []) x).getD k 0 =
-      (((wordsAlong (first :: rest) claims history
+      (((wordsAlong (first :: rest) weights history
         (zeroWordsInput (e y') : ProverInput shape.n)).getD i fun _ ↦ []) x).getD k 0) → y = y')
     (B : ℕ) (hB : 0 < B) (hcard : B ≤ Fintype.card N) :
     Pr{let c ← (proverCoins shape).toProbComp}[R c ∧
-        ((wordsAlong (first :: rest) claims history (coinsInput words c)).getD i fun _ ↦ []) x =
-          target (wordsAlong (first :: rest) claims history (coinsInput words c))] ≤
+        ((wordsAlong (first :: rest) weights history (coinsInput words c)).getD i fun _ ↦ []) x =
+          target (wordsAlong (first :: rest) weights history (coinsInput words c))] ≤
       ENNReal.ofReal (1 / (B : ℝ)) * Pr{let c ← (proverCoins shape).toProbComp}[R c] := by
   classical
   have hu := proverCoins_uniformOn shape
   obtain ⟨H, hH⟩ : ∃ H : LaneRandomness K × List SwitchRandomness → Prop, H = fun c ↦
-      ((wordsAlong (first :: rest) claims history (coinsInput words c)).getD i fun _ ↦ []) x =
-        target (wordsAlong (first :: rest) claims history (coinsInput words c)) := ⟨_, rfl⟩
+      ((wordsAlong (first :: rest) weights history (coinsInput words c)).getD i fun _ ↦ []) x =
+        target (wordsAlong (first :: rest) weights history (coinsInput words c)) := ⟨_, rfl⟩
   have he1 : ∀ y, CommitWellFormed shape (e y).1 := fun y ↦
     (commitWellFormed_iff hlevels _).mpr (hwf y).1
   have he2 : ∀ y, ProveWellFormed shape (e y).2 := fun y ↦
@@ -167,30 +167,30 @@ theorem row_unpredictable_of_family {shape : Shape} {first : Level} {rest : List
   have key : ∀ y c, CommitWellFormed shape c.1 → ProveWellFormed shape c.2 →
       (R (c.1.add (e y).1, Prover.SwitchRandomness.addList c.2 (e y).2) ↔ R c) ∧
       (H (c.1.add (e y).1, Prover.SwitchRandomness.addList c.2 (e y).2) →
-        ListSum (target (wordsAlong (first :: rest) claims history (coinsInput words c)))
-          (((wordsAlong (first :: rest) claims history (coinsInput words c)).getD i
+        ListSum (target (wordsAlong (first :: rest) weights history (coinsInput words c)))
+          (((wordsAlong (first :: rest) weights history (coinsInput words c)).getD i
             fun _ ↦ []) x)
-          (((wordsAlong (first :: rest) claims history
+          (((wordsAlong (first :: rest) weights history
             (zeroWordsInput (e y) : ProverInput shape.n)).getD i fun _ ↦ []) x)) := by
     intro y c h1 h2
     have hA : (coinsInput words c).WellFormed (first :: rest) :=
       ⟨(commitWellFormed_iff hlevels c.1).mp h1, (proveWellFormed_iff hlevels c.2).mp h2⟩
     have hsum := coinsInput_add words c (e y)
-    have hmsg := iopMessages_add_of_iopTranscript_eq_zero (first :: rest) claims
+    have hmsg := iopMessages_add_of_iopTranscript_eq_zero (first :: rest) weights
       (answersOf history) hA (hwf y) (hsilent y)
-    have hW0 := (iopRun_sum (first :: rest) claims (answersOf history) hA (hwf y)).words
+    have hW0 := (iopRun_sum (first :: rest) weights (answersOf history) hA (hwf y)).words
     rw [hsum] at hmsg hW0
     have hW : Forall₃ WordSum
-        (wordsAlong (first :: rest) claims history (coinsInput words
+        (wordsAlong (first :: rest) weights history (coinsInput words
           (c.1.add (e y).1, Prover.SwitchRandomness.addList c.2 (e y).2)))
-        (wordsAlong (first :: rest) claims history (coinsInput words c))
-        (wordsAlong (first :: rest) claims history
+        (wordsAlong (first :: rest) weights history (coinsInput words c))
+        (wordsAlong (first :: rest) weights history
           (zeroWordsInput (e y) : ProverInput shape.n)) := hW0
     have hget : ∀ j, WordSum
-        ((wordsAlong (first :: rest) claims history (coinsInput words
+        ((wordsAlong (first :: rest) weights history (coinsInput words
           (c.1.add (e y).1, Prover.SwitchRandomness.addList c.2 (e y).2))).getD j fun _ ↦ [])
-        ((wordsAlong (first :: rest) claims history (coinsInput words c)).getD j fun _ ↦ [])
-        ((wordsAlong (first :: rest) claims history
+        ((wordsAlong (first :: rest) weights history (coinsInput words c)).getD j fun _ ↦ [])
+        ((wordsAlong (first :: rest) weights history
           (zeroWordsInput (e y) : ProverInput shape.n)).getD j fun _ ↦ []) :=
       fun j ↦ Forall₃.getD hW j fun _ ↦ .nil
     have ht := htarget _ _ (Forall₃.length_left hW)
@@ -252,7 +252,7 @@ zero otherwise. If distinct `y` have distinct values, then `R` holds and row `x`
 the target with probability at most `1 / B` times that of `R`, for `B` values of `y` or more. -/
 theorem row_unpredictable_of_seeds {shape : Shape} (hvalid : shape.Valid) {first : Level}
     {rest : List Level} (hlevels : ladder shape.n shape.logInvRate = some (first :: rest))
-    (claims : List (List E × E)) (words : Vector K (2 ^ shape.n)) (history : History) (i : Nat)
+    (weights : List (List E)) (words : Vector K (2 ^ shape.n)) (history : History) (i : Nat)
     (level : Level) (hi : (first :: rest)[i]? = some level) (x : Nat)
     (hx : x < 2 ^ level.logDomain) (avoid : List Nat)
     (hdom : ∀ a ∈ openedOf history i ++ avoid, a < 2 ^ level.logDomain)
@@ -264,8 +264,8 @@ theorem row_unpredictable_of_seeds {shape : Shape} (hvalid : shape.Valid) {first
     (hR : ∀ c c' : LaneRandomness K × List SwitchRandomness,
       (coinsInput words c).WellFormed (first :: rest) →
       (coinsInput words c').WellFormed (first :: rest) →
-      iopMessages (first :: rest) claims (answersOf history) (coinsInput words c) =
-        iopMessages (first :: rest) claims (answersOf history) (coinsInput words c') →
+      iopMessages (first :: rest) weights (answersOf history) (coinsInput words c) =
+        iopMessages (first :: rest) weights (answersOf history) (coinsInput words c') →
       (R c ↔ R c'))
     {N : Type} [Fintype N] (yv : N → ℕ → E) (z : Fin level.seedLen → E)
     (d0 : N → List (List K))
@@ -281,8 +281,8 @@ theorem row_unpredictable_of_seeds {shape : Shape} (hvalid : shape.Valid) {first
       (yv y u).c0 = (yv y' u).c0 ∧ (i ≠ 0 → yv y u = yv y' u)) → y = y')
     (B : ℕ) (hB : 0 < B) (hcard : B ≤ Fintype.card N) :
     Pr{let c ← (proverCoins shape).toProbComp}[R c ∧
-        ((wordsAlong (first :: rest) claims history (coinsInput words c)).getD i fun _ ↦ []) x =
-          target (wordsAlong (first :: rest) claims history (coinsInput words c))] ≤
+        ((wordsAlong (first :: rest) weights history (coinsInput words c)).getD i fun _ ↦ []) x =
+          target (wordsAlong (first :: rest) weights history (coinsInput words c))] ≤
       ENNReal.ofReal (1 / (B : ℝ)) * Pr{let c ← (proverCoins shape).toProbComp}[R c] := by
   obtain ⟨levels', hl', hf⟩ := ladder_facts hvalid
   obtain rfl := Option.some.inj (hlevels.symm.trans hl')
@@ -307,7 +307,7 @@ theorem row_unpredictable_of_seeds {shape : Shape} (hvalid : shape.Valid) {first
       seedLanes first (if i = 0 then dirSeeds level (yv y) z else zeroSeeds first) :=
     fun y ↦ by rw [levelLanes_seedInput, hd0 y]
   have hrun : ∀ y, ∃ new : List Word,
-      wordsAlong (first :: rest) claims history (zeroWordsInput
+      wordsAlong (first :: rest) weights history (zeroWordsInput
         (⟨d0 y, Mask.zeroSigma first⟩,
           seedCoins (first :: rest) (some i) (dirSeeds level (yv y) z)) :
         ProverInput shape.n) =
@@ -319,7 +319,7 @@ theorem row_unpredictable_of_seeds {shape : Shape} (hvalid : shape.Valid) {first
         (i = k + 1 → ∃ g' : List E, (∀ c ∈ g', c = 0) ∧ new.getD k (fun _ ↦ []) =
           Prover.encodeNext level (seedLanes level (dirSeeds level (yv y) z)) g') ∧
         (i ≠ k + 1 → ∀ x, ∀ c ∈ (new.getD k fun _ ↦ []) x, c = 0) := fun y ↦
-    (iopRun_seedInput (n := shape.n) first rest hchain claims (answersOf history) i level hi
+    (iopRun_seedInput (n := shape.n) first rest hchain weights (answersOf history) i level hi
       (d0 y) (dirSeeds level (yv y) z) (seedShape_dirSeeds level _ z) (hd0 y)
       (dirSeeds_fold level _ z _ (hfold y))
       (fun o ho ho1 a ha ↦ hLz y a (List.mem_append_left _
@@ -333,7 +333,7 @@ theorem row_unpredictable_of_seeds {shape : Shape} (hvalid : shape.Valid) {first
       Function.comp_apply] at hk
     obtain ⟨lane, hlane, rfl⟩ := hk
     exact ⟨lane.map ofK, hL0 y ▸ List.mem_map_of_mem hlane, rfl⟩
-  refine row_unpredictable_of_family hlevels claims words history i x avoid target htarget R hR
+  refine row_unpredictable_of_family hlevels weights words history i x avoid target htarget R hR
     (fun y ↦ (⟨d0 y, Mask.zeroSigma first⟩,
       seedCoins (first :: rest) (some i) (dirSeeds level (yv y) z)))
     (fun y ↦ ⟨⟨(hd0len y).1, (hd0len y).2, (Mask.zeroSigma_shape first).1,
@@ -341,7 +341,7 @@ theorem row_unpredictable_of_seeds {shape : Shape} (hvalid : shape.Valid) {first
       coinsWellFormed_seedCoins _ _ level _
         (fun j hj ↦ by obtain rfl := Option.some.inj hj; exact hi) (length_dirSeeds level _ z)
         (length_of_mem_dirSeeds level _ z)⟩)
-    (fun y ↦ (iopRun_seedInput (n := shape.n) first rest hchain claims (answersOf history) i
+    (fun y ↦ (iopRun_seedInput (n := shape.n) first rest hchain weights (answersOf history) i
       level hi (d0 y) (dirSeeds level (yv y) z) (seedShape_dirSeeds level _ z) (hd0 y)
       (dirSeeds_fold level _ z _ (hfold y))
       (fun o ho ho1 a ha ↦ hLz y a (List.mem_append_left _
@@ -464,7 +464,7 @@ event of the coins that the messages against the history's answers fix. Then, th
 that of `R`. -/
 theorem row_unpredictable {shape : Shape} (hvalid : shape.Valid) {first : Level}
     {rest : List Level} (hlevels : ladder shape.n shape.logInvRate = some (first :: rest))
-    (claims : List (List E × E)) (words : Vector K (2 ^ shape.n)) (history : History) (i : Nat)
+    (weights : List (List E)) (words : Vector K (2 ^ shape.n)) (history : History) (i : Nat)
     (level : Level) (hi : (first :: rest)[i]? = some level) (x : Nat)
     (hx : x < 2 ^ level.logDomain) (avoid : List Nat)
     (hdom : ∀ a ∈ openedOf history i ++ avoid, a < 2 ^ level.logDomain)
@@ -477,12 +477,12 @@ theorem row_unpredictable {shape : Shape} (hvalid : shape.Valid) {first : Level}
     (hR : ∀ c c' : LaneRandomness K × List SwitchRandomness,
       (coinsInput words c).WellFormed (first :: rest) →
       (coinsInput words c').WellFormed (first :: rest) →
-      iopMessages (first :: rest) claims (answersOf history) (coinsInput words c) =
-        iopMessages (first :: rest) claims (answersOf history) (coinsInput words c') →
+      iopMessages (first :: rest) weights (answersOf history) (coinsInput words c) =
+        iopMessages (first :: rest) weights (answersOf history) (coinsInput words c') →
       (R c ↔ R c')) :
     Pr{let c ← (proverCoins shape).toProbComp}[R c ∧
-        ((wordsAlong (first :: rest) claims history (coinsInput words c)).getD i fun _ ↦ []) x =
-          target (wordsAlong (first :: rest) claims history (coinsInput words c))] ≤
+        ((wordsAlong (first :: rest) weights history (coinsInput words c)).getD i fun _ ↦ []) x =
+          target (wordsAlong (first :: rest) weights history (coinsInput words c))] ≤
       leafBound * Pr{let c ← (proverCoins shape).toProbComp}[R c] := by
   classical
   obtain ⟨levels', hl', hf⟩ := ladder_facts hvalid
@@ -510,7 +510,7 @@ theorem row_unpredictable {shape : Shape} (hvalid : shape.Valid) {first : Level}
     obtain ⟨zK, hzS, hzx⟩ := exists_seedEval_separator novel (m := first.seedLen)
       (fun j hj ↦ degree_novel (hseed64 j hj)) (S := (openedOf history 0 ++ avoid).toFinset)
       (x := x) K.ofBits (fun a ha b hb h ↦ K.ofBits_injOn (hlt a ha) (hlt b hb) h) hS hxS
-    refine row_unpredictable_of_seeds hvalid hlevels claims words history 0 first hi x hx avoid
+    refine row_unpredictable_of_seeds hvalid hlevels weights words history 0 first hi x hx avoid
       hdom target htarget R hR
       (N := {y : Fin (2 ^ first.fold) → K // ∑ u,
         foldCoeff (seedAlphas (first :: rest) 0 (challengesOf history)) u.val *
@@ -546,7 +546,7 @@ theorem row_unpredictable {shape : Shape} (hvalid : shape.Valid) {first : Level}
       (fun j hj ↦ degree_novelE (hseed64 j hj)) (S := (openedOf history i ++ avoid).toFinset)
       (x := x) (fun a ↦ ofK (K.ofBits a))
       (fun a ha b hb h ↦ K.ofBits_injOn (hlt a ha) (hlt b hb) (ofK_injective h)) hS hxS
-    refine row_unpredictable_of_seeds hvalid hlevels claims words history i level hi x hx avoid
+    refine row_unpredictable_of_seeds hvalid hlevels weights words history i level hi x hx avoid
       hdom target htarget R hR
       (N := {y : Fin (2 ^ level.fold) → E // ∑ u,
         foldCoeff (seedAlphas (first :: rest) i (challengesOf history)) u.val *
@@ -579,7 +579,7 @@ theorem row_unpredictable {shape : Shape} (hvalid : shape.Valid) {first : Level}
 /-- `row_unpredictable` given that the honest prover reaches a move after the history. -/
 theorem row_unpredictable_reaches {shape : Shape} (hvalid : shape.Valid) {first : Level}
     {rest : List Level} (hlevels : ladder shape.n shape.logInvRate = some (first :: rest))
-    (commitment : Commitment) (claim : PcsClaim shape.n) (oodPoints : List E × List E)
+    (commitment : Commitment) (claim : AskClaim shape.n) (oodPoints : List E × List E)
     (words : Vector K (2 ^ shape.n)) (history : History) (move : Move Unit) (i : Nat)
     (level : Level) (hi : (first :: rest)[i]? = some level) (x : Nat)
     (hx : x < 2 ^ level.logDomain) (avoid : List Nat)
@@ -593,21 +593,21 @@ theorem row_unpredictable_reaches {shape : Shape} (hvalid : shape.Valid) {first 
     Pr{let c ← (proverCoins shape).toProbComp}[
         (iopStrategy shape (first :: rest) first commitment claim oodPoints words c).Reaches
             history move ∧
-          ((wordsAlong (first :: rest) (inputClaims commitment claim oodPoints) history
+          ((wordsAlong (first :: rest) (claim.weights commitment oodPoints) history
               (coinsInput words c)).getD i fun _ ↦ []) x =
-            target (wordsAlong (first :: rest) (inputClaims commitment claim oodPoints) history
+            target (wordsAlong (first :: rest) (claim.weights commitment oodPoints) history
               (coinsInput words c))] ≤
       leafBound * Pr{let c ← (proverCoins shape).toProbComp}[
         (iopStrategy shape (first :: rest) first commitment claim oodPoints words c).Reaches
           history move] :=
-  row_unpredictable hvalid hlevels (inputClaims commitment claim oodPoints) words history i level
+  row_unpredictable hvalid hlevels (claim.weights commitment oodPoints) words history i level
     hi x hx avoid hdom hcard hxo target htarget _ fun _ _ hc hc' hm ↦
       reaches_iff_of_messages first rest _ hc hc' history hm move
 
 /-- `row_unpredictable` given that the honest prover follows the history to its end. -/
 theorem row_unpredictable_follows {shape : Shape} (hvalid : shape.Valid) {first : Level}
     {rest : List Level} (hlevels : ladder shape.n shape.logInvRate = some (first :: rest))
-    (commitment : Commitment) (claim : PcsClaim shape.n) (oodPoints : List E × List E)
+    (commitment : Commitment) (claim : AskClaim shape.n) (oodPoints : List E × List E)
     (words : Vector K (2 ^ shape.n)) (history : History) (i : Nat)
     (level : Level) (hi : (first :: rest)[i]? = some level) (x : Nat)
     (hx : x < 2 ^ level.logDomain) (avoid : List Nat)
@@ -621,14 +621,14 @@ theorem row_unpredictable_follows {shape : Shape} (hvalid : shape.Valid) {first 
     Pr{let c ← (proverCoins shape).toProbComp}[
         (iopStrategy shape (first :: rest) first commitment claim oodPoints words c).Follows
             history () ∧
-          ((wordsAlong (first :: rest) (inputClaims commitment claim oodPoints) history
+          ((wordsAlong (first :: rest) (claim.weights commitment oodPoints) history
               (coinsInput words c)).getD i fun _ ↦ []) x =
-            target (wordsAlong (first :: rest) (inputClaims commitment claim oodPoints) history
+            target (wordsAlong (first :: rest) (claim.weights commitment oodPoints) history
               (coinsInput words c))] ≤
       leafBound * Pr{let c ← (proverCoins shape).toProbComp}[
         (iopStrategy shape (first :: rest) first commitment claim oodPoints words c).Follows
           history ()] :=
-  row_unpredictable hvalid hlevels (inputClaims commitment claim oodPoints) words history i level
+  row_unpredictable hvalid hlevels (claim.weights commitment oodPoints) words history i level
     hi x hx avoid hdom hcard hxo target htarget _ fun _ _ hc hc' hm ↦
       follows_iff_of_messages first rest _ hc hc' history hm
 

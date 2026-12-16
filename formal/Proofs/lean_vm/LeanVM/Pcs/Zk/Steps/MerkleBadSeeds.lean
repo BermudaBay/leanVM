@@ -604,7 +604,7 @@ challenges of `dl` in the answers, and whose seed lanes have codewords that are 
 leaf the answers open in matrix `i`. Then the transcript of `seedInput` against the answers is
 zero, and its matrices are zero but matrix `i`, the oracle of the seed lanes. -/
 theorem iopRun_seedInput {n : ℕ} (first : Level) (rest : List Level)
-    (hchain : Chained (first :: rest)) (claims : List (List E × E)) (answers : Answers) (i : ℕ)
+    (hchain : Chained (first :: rest)) (weights : List (List E)) (answers : Answers) (i : ℕ)
     (dl : Level) (hi : (first :: rest)[i]? = some dl) (d0 : List (List K)) (d : List (List E))
     (hd : Mask.SeedShape dl d)
     (hd0 : d0.map (·.map ofK) = if i = 0 then d else zeroSeeds first)
@@ -612,9 +612,9 @@ theorem iopRun_seedInput {n : ℕ} (first : Level) (rest : List Level)
       foldCoeff (seedAlphas (first :: rest) i answers.challenges) u * (d.getD u []).getD t 0 = 0)
     (hopen : ∀ o ∈ answers.openings, o.1 = i → ∀ x ∈ o.2,
       ∀ lane ∈ seedLanes dl d, (Prover.encode dl lane).getD x 0 = 0) :
-    iopTranscript (first :: rest) claims answers (seedInput n first rest i d0 d) = 0 ∧
+    iopTranscript (first :: rest) weights answers (seedInput n first rest i d0 d) = 0 ∧
       ∃ new : List Word,
-        (iopRun (first :: rest) claims answers (seedInput n first rest i d0 d)).words =
+        (iopRun (first :: rest) weights answers (seedInput n first rest i d0 d)).words =
           Prover.encodeFirst first (Prover.levelLanes first
             (Vector.replicate (2 ^ n) (0 : K)).toArray ⟨d0, Mask.zeroSigma first⟩) :: new ∧
         new.length = rest.length ∧
@@ -649,7 +649,7 @@ theorem iopRun_seedInput {n : ℕ} (first : Level) (rest : List Level)
       simp at hk
   obtain ⟨hS, new, hwords, hnew, hk⟩ := whirLevels_silent rest first hchain (some i) dl d
     ((Prover.levelLanes first (Vector.replicate (2 ^ n) (0 : K)).toArray
-      ⟨d0, Mask.zeroSigma first⟩).map (·.map ofK)) [] (Prover.inputWeights first claims)
+      ⟨d0, Mask.zeroSigma first⟩).map (·.map ofK)) [] (Prover.inputWeightsWith first weights)
     ⟨[Prover.encodeFirst first (Prover.levelLanes first
       (Vector.replicate (2 ^ n) (0 : K)).toArray ⟨d0, Mask.zeroSigma first⟩)],
       answers.challenges, answers.openings, []⟩ 0

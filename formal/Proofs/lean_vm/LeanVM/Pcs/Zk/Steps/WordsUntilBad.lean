@@ -75,7 +75,7 @@ theorem romRun_map {α β : Type} (f : α → β) (x : OracleComp LSpec α) :
   exact congrArg _ (funext fun a ↦ romRun_pure _)
 
 /-- The Merkle-lazy world is the random-oracle run of the game from the first state. -/
-theorem lazyWorld_eq (late : Bool) (pick : Picker) (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem lazyWorld_eq (late : Bool) (pick : Picker) (distinguisher : AskDistinguisher) :
     lazyWorld late pick distinguisher =
       (romRun (lazyGame late pick distinguisher)).run'
         (Common.SimState.init Common.KState.zero, ∅) := by
@@ -389,21 +389,21 @@ theorem romRun_run_map {α β : Type} (f : α → β) (x : OracleComp LSpec α) 
 /-- The driver's first state in an opening: the verifier's program on the three claims, the
 sponge on the seed, the lazy tree of level `0`, no byte and no move. -/
 def startDriver (shape : Shape) (levels : List Level) (first : Level) (commitment : Commitment)
-    (claim : PcsClaim shape.n) (firstLevels : Array (Array Digest256))
+    (claim : AskClaim shape.n) (firstLevels : Array (Array Digest256))
     (oodPoints : List E × List E) (seed : KeccakState) : LazyDriver (List (List E)) :=
-  ⟨verifyWhir levels (inputClaims commitment claim oodPoints), ⟨seed, [], none⟩,
+  ⟨verifyWhirWith levels (WeightClaim.read (claim.claims commitment oodPoints)), ⟨seed, [], none⟩,
     [(⟨first.logDomain, fun _ ↦ [], firstLevels⟩, shape.lanes)], [], [], [], false, false, false⟩
 
 /-- **The end of a Merkle-lazy opening**: the verifier's program run on the proof of the driver's
 last state; the proof if it ends with a nonzero pad weight at every code switch. -/
 def proveEnd (shape : Shape) (levels : List Level) (first : Level) (commitment : Commitment)
-    (claim : PcsClaim shape.n) (oodPoints : List E × List E) (seed : KeccakState)
+    (claim : AskClaim shape.n) (oodPoints : List E × List E) (seed : KeccakState)
     (driver : LazyDriver (List (List E))) : OracleComp LSpec (Option Proof) :=
   match driver.proof with
   | none => pure none
   | some proof => do
     match ← pcsRunWithHash lazyOps.hash lazyOps.perm
-        (verifyWhir levels (inputClaims commitment claim oodPoints))
+        (verifyWhirWith levels (WeightClaim.read (claim.claims commitment oodPoints)))
         ⟨⟨seed, [], none⟩, proof, [(commitment.root, first.logDomain, shape.lanes, shape.lanes)],
           {}⟩ with
     | some (betas, _) => pure (if betas.all (·.any (· ≠ 0)) then some proof else none)
@@ -412,13 +412,13 @@ def proveEnd (shape : Shape) (levels : List Level) (first : Level) (commitment :
 /-- **The Merkle-lazy opening in the random-oracle run**, the coins drawn in it: the out-of-domain
 points and the seed, the prover's coins, its strategy (`iopStrategy`) in the environment `iopEnv`
 from the first state, and the verifier's run (`proveEnd`). -/
-theorem romRun_lazyProve (shape : Shape) (commitment : Commitment) (claim : PcsClaim shape.n)
+theorem romRun_lazyProve (shape : Shape) (commitment : Commitment) (claim : AskClaim shape.n)
     (firstLevels : Array (Array Digest256)) (usedWords : List E × List E → Vector K (2 ^ shape.n))
     {first : Level} {rest : List Level}
     (hlevels : ladder shape.n shape.logInvRate = some (first :: rest)) (s : RomState) :
     (romRun (lazyProve lazyOps shape commitment claim firstLevels none usedWords)).run s =
       (romRun (oodPointsWith lazyOps.perm shape commitment.root)).run s >>= fun o ↦
-        (romRun (claimSeedWith lazyOps.perm shape commitment claim)).run o.2 >>= fun sd ↦
+        (romRun (AskClaim.seedWith lazyOps.perm shape commitment claim)).run o.2 >>= fun sd ↦
           ((proverCoins shape).toProbComp >>= fun coins ↦
             ((iopStrategy shape (first :: rest) first commitment claim o.1 (usedWords o.1)
               coins).interp (iopEnv proverFuel (expectedOpening (first :: rest)))).run
@@ -449,10 +449,10 @@ theorem romRun_lazyProve (shape : Shape) (commitment : Commitment) (claim : PcsC
 def WordsEquiv : Prop :=
   ∀ {shape : Shape}, shape.Valid → ∀ {first : Level} {rest : List Level},
     ladder shape.n shape.logInvRate = some (first :: rest) →
-    ∀ (commitment : Commitment) (claim : PcsClaim shape.n) (oodPoints : List E × List E),
+    ∀ (commitment : Commitment) (claim : AskClaim shape.n) (oodPoints : List E × List E),
       oodPoints.1.length = shape.n ∧ oodPoints.2.length = shape.n →
       ∀ words words' : Vector K (2 ^ shape.n),
-        leakage shape claim.point oodPoints words = leakage shape claim.point oodPoints words' →
+        leakage shape claim.ask oodPoints words = leakage shape claim.ask oodPoints words' →
         FixedAnswerEquiv (proverCoins shape).toProbComp
           (fun coins ↦ (iopStrategy shape (first :: rest) first commitment claim oodPoints words
             coins).trim (BadHistory (first :: rest)))
@@ -463,7 +463,7 @@ def WordsEquiv : Prop :=
 /-- **The Merkle-lazy opening on the words `pick` gives**, the coins drawn in it, in the
 random-oracle run from a state. -/
 noncomputable def openRun (pick : Picker) (shape : Shape) (words : Vector K (2 ^ shape.n))
-    (commitment : Commitment) (claim : PcsClaim shape.n) (firstLevels : Array (Array Digest256))
+    (commitment : Commitment) (claim : AskClaim shape.n) (firstLevels : Array (Array Digest256))
     (s : RomState) : ProbComp ((Option Proof × ProveView) × RomState) :=
   (romRun (lazyProve lazyOps shape commitment claim firstLevels none
     (pick shape words commitment claim))).run s
@@ -478,10 +478,10 @@ def ViewBad (shape : Shape) (words : Vector K (2 ^ shape.n)) (commitment : Commi
     EverBad (BadHistory ((ladder shape.n shape.logInvRate).getD [])) view.heard
 
 /-- **The openings on the distinguisher's words and on the simulator's agree until bad**, at a
-valid shape and a claim of the words' value. -/
+valid shape and a claim of the value asked of the words. -/
 theorem openRun_untilBad (hequiv : WordsEquiv) {shape : Shape} (hvalid : shape.Valid)
-    (words : Vector K (2 ^ shape.n)) (commitment : Commitment) (claim : PcsClaim shape.n)
-    (hvalue : claim.value = multilinearEval (words.toList.map ofK) claim.point.toList)
+    (words : Vector K (2 ^ shape.n)) (commitment : Commitment) (claim : AskClaim shape.n)
+    (hvalue : claim.value = claim.ask.valueOf words)
     (firstLevels : Array (Array Digest256)) (s : RomState) :
     UntilBad (openRun realPick shape words commitment claim firstLevels s)
       (openRun fakePick shape words commitment claim firstLevels s)
@@ -509,13 +509,13 @@ theorem openRun_untilBad (hequiv : WordsEquiv) {shape : Shape} (hvalid : shape.V
     by_cases hcons : (multilinearEval (words.toList.map ofK) o.1.1,
         multilinearEval (words.toList.map ofK) o.1.2) = commitment.oodValues
     -- The words take the commitment's values: one leakage, and the engine applies.
-    · have hleak : leakage shape claim.point o.1 words = (claim.value, commitment.oodValues) := by
+    · have hleak : leakage shape claim.ask o.1 words = (claim.value, commitment.oodValues) := by
         rw [← hcons, hvalue]
         rfl
-      have hfake : leakage shape claim.point o.1 (realPick shape words commitment claim o.1) =
-          leakage shape claim.point o.1 (fakePick shape words commitment claim o.1) := by
+      have hfake : leakage shape claim.ask o.1 (realPick shape words commitment claim o.1) =
+          leakage shape claim.ask o.1 (fakePick shape words commitment claim o.1) := by
         rw [fakePick, ← hleak]
-        exact (leakage_fakeWords shape claim.point o.1 words).symm
+        exact (leakage_fakeWords shape claim.ask o.1 words).symm
       refine (untilBad_engine _ _ _ _
         (hequiv hvalid hlevels commitment claim o.1 hood _ _ hfake) _ _ (fun st ↦ st.1.heard)
         fun c y hy ↦ ?_).bind_right _ fun z _ hbad y hy ↦ ?_
@@ -534,7 +534,7 @@ theorem openRun_untilBad (hequiv : WordsEquiv) {shape : Shape} (hvalid : shape.V
 
 /-- **The Merkle-lazy worlds on the distinguisher's words and on the simulator's agree until
 `TrimBad`.** -/
-theorem lazyWorld_untilBad (hequiv : WordsEquiv) (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem lazyWorld_untilBad (hequiv : WordsEquiv) (distinguisher : AskDistinguisher) :
     UntilBad (lazyWorld true realPick distinguisher) (lazyWorld true fakePick distinguisher)
       fun r ↦ TrimBad r.2 := by
   simp only [lazyWorld_eq, StateT.run'_eq, lazyGame, lazyWorldWith, romRun_bind, StateT.run_bind,
@@ -547,7 +547,7 @@ theorem lazyWorld_untilBad (hequiv : WordsEquiv) (distinguisher : ZeroKnowledgeD
     refine (openRun_untilBad hequiv hvalid c.1.words
       ⟨firstRoot c.1.shape fl.1, (multilinearEval (c.1.words.toList.map ofK) o.1.1,
         multilinearEval (c.1.words.toList.map ofK) o.1.2)⟩
-      ⟨pd.1.1, multilinearEval (c.1.words.toList.map ofK) pd.1.1.toList⟩ rfl fl.1
+      ⟨pd.1.1, pd.1.1.valueOf c.1.words⟩ rfl fl.1
       pd.2).bind_right _ fun a _ hbad y hy ↦ ?_
     rw [mem_support_bind_iff] at hy
     obtain ⟨b, _, hy⟩ := hy
@@ -559,7 +559,7 @@ theorem lazyWorld_untilBad (hequiv : WordsEquiv) (distinguisher : ZeroKnowledgeD
 
 /-- **`H2'` on the distinguisher's words and on the simulator's agree until a bad event**, from
 the fixed-answer equivalence of the prover's strategies cut at the first bad history. -/
-theorem words_untilBad_of (hequiv : WordsEquiv) (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem words_untilBad_of (hequiv : WordsEquiv) (distinguisher : AskDistinguisher) :
     Pr{let b ← hybrid2' realPick distinguisher}[b = true] ≤
         Pr{let b ← hybrid2' fakePick distinguisher}[b = true] +
           Pr{let r ← lazyWorld true realPick distinguisher}[TrimBad r.2] ∧
@@ -572,7 +572,7 @@ theorem words_untilBad_of (hequiv : WordsEquiv) (distinguisher : ZeroKnowledgeDi
 /-- **`H2'` on the distinguisher's words and on the simulator's agree until a bad event**: the two
 output `true` with probabilities within that of `TrimBad` in the run on the distinguisher's words,
 both ways. -/
-theorem words_untilBad (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem words_untilBad (distinguisher : AskDistinguisher) :
     Pr{let b ← hybrid2' realPick distinguisher}[b = true] ≤
         Pr{let b ← hybrid2' fakePick distinguisher}[b = true] +
           Pr{let r ← lazyWorld true realPick distinguisher}[TrimBad r.2] ∧

@@ -7,8 +7,10 @@ public import LeanVM.Pcs.Zk.Steps.Close
 /-!
 # leanPCS is zero knowledge
 
-`zeroKnowledge_holds : LeanPcs.ZeroKnowledge zkSimulator`, from the steps of `Transfer.lean`,
-`Steps/` and `Simulator.lean`:
+`zeroKnowledge_holds : LeanPcs.ZeroKnowledge zkSimulator` at points and
+`weightedZeroKnowledge_holds : LeanPcs.WeightedZeroKnowledge zkWeightedSimulator` on public
+weights, both from `zeroKnowledge_ask`, for a distinguisher that asks either (`AskDistinguisher`),
+from the steps of `Transfer.lean`, `Steps/` and `Simulator.lean`:
 
 | step | from | to | error |
 | --- | --- | --- | --- |
@@ -16,7 +18,7 @@ public import LeanVM.Pcs.Zk.Steps.Close
 | `merkleLazy_close` | `romWorld` | `hybrid2` | `lazyError Q` |
 | `commit_coins_commute` | `hybrid2` | `hybrid2' realPick` | `0` |
 | `words_close` | `hybrid2' realPick` | `hybrid2' fakePick` | `trimError Q` |
-| `ideal_eq` | `hybrid2' fakePick` | the ideal world | `0` |
+| `ideal_eq` | `hybrid2' fakePick` | the ideal world (`idealAsk`) | `0` |
 
 The errors sum to at most `zeroKnowledgeBound Q` (`errors_le`), and the chain of bounds of `ℝ≥0∞`
 is one of `Rat` (`assemble`).
@@ -117,10 +119,13 @@ theorem assemble {real ideal t l τ bound : Rat} {p1 p2 : ℝ≥0∞} (hreal : 0
 
 /-! ## Zero knowledge -/
 
-/-- **leanPCS is zero knowledge in the random-permutation model**, for the simulator
-`zkSimulator`. -/
-theorem zeroKnowledge_holds : ZeroKnowledge zkSimulator := by
-  intro distinguisher Q hD
+/-- **Zero knowledge for a distinguisher that asks an opening at a point or on a weight.** -/
+theorem zeroKnowledge_ask (distinguisher : AskDistinguisher) (Q : Nat)
+    (hD : distinguisher.CallsAtMost Q) :
+    Rpm.Pr (Rpm.run (realWorldAsk distinguisher)) (· = true) -
+        Rpm.Pr (idealAsk distinguisher) (· = true) ≤ zeroKnowledgeBound Q ∧
+      Rpm.Pr (idealAsk distinguisher) (· = true) -
+        Rpm.Pr (Rpm.run (realWorldAsk distinguisher)) (· = true) ≤ zeroKnowledgeBound Q := by
   have h1 := real_close_rom2' distinguisher Q hD
   rw [transferError_eq] at h1
   have h2 := merkleLazy_close distinguisher Q hD
@@ -129,6 +134,20 @@ theorem zeroKnowledge_holds : ZeroKnowledge zkSimulator := by
   rw [← ideal_eq] at h3
   exact assemble (Rpm.Pr_nonneg _ _) (Rpm.Pr_nonneg _ _) (by positivity)
     (by unfold lazyError; positivity) (by unfold trimError; positivity) h1 h2 h3 (errors_le Q)
+
+/-- **leanPCS is zero knowledge in the random-permutation model**, for the simulator
+`zkSimulator`. -/
+theorem zeroKnowledge_holds : ZeroKnowledge zkSimulator := by
+  intro distinguisher Q hD
+  rw [realWorld_eq_ask, idealWorld_eq_ask]
+  exact zeroKnowledge_ask _ Q hD.toAsk
+
+/-- **leanPCS's weighted opening is zero knowledge in the random-permutation model**, for the
+simulator `zkWeightedSimulator`. -/
+theorem weightedZeroKnowledge_holds : WeightedZeroKnowledge zkWeightedSimulator := by
+  intro distinguisher Q hD
+  rw [realWorldWeighted_eq_ask, idealWorldWeighted_eq_ask]
+  exact zeroKnowledge_ask _ Q hD.toAsk
 
 end LeanPcs.Zk
 

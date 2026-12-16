@@ -247,7 +247,7 @@ end Driver
 
 /-- **The Merkle-lazy opening at a valid shape** calls the permutation at most `2^33` times. -/
 theorem lazyProve_piCost {shape : Shape} (hvalid : shape.Valid) (commitment : Commitment)
-    (claim : PcsClaim shape.n) (firstLevels : Array (Array Digest256))
+    (claim : AskClaim shape.n) (firstLevels : Array (Array Digest256))
     (usedWords : List E × List E → Vector K (2 ^ shape.n)) :
     Common.QueryCostAtMost
       (lazyProve lazyOps shape commitment claim firstLevels none usedWords) piCost (2 ^ 33) := by
@@ -263,15 +263,15 @@ theorem lazyProve_piCost {shape : Shape} (hvalid : shape.Valid) (commitment : Co
   have hnote : ∀ leaves, Common.QueryCostAtMost (lazyOps.note leaves) piCost 0 := fun _ ↦
     Common.isWeightBound_query (spec := LSpec) piCost (.inr (.inr _))
   refine ((oodPointsWith_cost hashCost_piCost _ _).bind fun ood ↦
-    (claimSeedWith_cost hashCost_piCost _ _ _).bind fun seed ↦
+    (AskClaim.seedWith_cost hashCost_piCost _ (two_le_n hvalid) _ _).bind fun seed ↦
     (lift_liftCoins_cost _).bind fun coins ↦ (hnote _).bind fun _ ↦
     (interp_piCost (2 ^ 25) 51 (maxLogDomain (first :: rest)) 64 _ _ _ _
-      fun _ ↦ verifyWhir_proverCost hfit _ _).bind (b := whirCost
+      fun _ ↦ verifyWhirWith_proverCost hfit _ _).bind (b := whirCost
         (verifierCosts (maxLogDomain (first :: rest)) 64) (first :: rest)) fun r ↦ ?_).mono
     (by omega)
   split
   · exact cost_pure _ _
-  · refine cost_bind (verifyWhir_run_cost hashCost_piCost hvalid hl _ _ fun root hroot ↦ ?_)
+  · refine cost_bind (verifyWhirWith_run_cost hashCost_piCost hvalid hl _ _ fun root hroot ↦ ?_)
       (fun res ↦ by split <;> exact cost_pure _ 0) le_rfl
     simp only [List.mem_singleton] at hroot
     subst hroot
@@ -290,7 +290,7 @@ theorem plantFirst_piCost (shape : Shape) :
 
 /-- **The Merkle-lazy game's calls of the permutation**: the distinguisher's `Q` and the honest
 prover's, at most `2^82`. -/
-theorem lazyGame_piCost (distinguisher : ZeroKnowledgeDistinguisher) (Q : Nat)
+theorem lazyGame_piCost (distinguisher : AskDistinguisher) (Q : Nat)
     (hD : distinguisher.CallsAtMost Q) :
     Common.QueryCostAtMost (lazyGame true realPick distinguisher) piCost (Q + 2 ^ 82) := by
   unfold lazyGame lazyWorldWith

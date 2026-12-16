@@ -911,9 +911,9 @@ theorem proverCoins_wellFormed (shape : Shape) :
 
 /-- The honest prover's program on two levels or more, with the coins of a code switch, starts
 by sending a scalar. -/
-theorem proveWhir_send (first next : Level) (rest : List Level) (lanes : List (List K))
-    (claims : List (List E × E)) (r : SwitchRandomness) (coins : List SwitchRandomness) :
-    ∃ x k, proveWhir (first :: next :: rest) lanes claims (r :: coins) = .send x k :=
+theorem proveWhirWith_send (first next : Level) (rest : List Level) (lanes : List (List K))
+    (weights : List (List E)) (r : SwitchRandomness) (coins : List SwitchRandomness) :
+    ∃ x k, proveWhirWith (first :: next :: rest) lanes weights (r :: coins) = .send x k :=
   ⟨_, _, rfl⟩
 
 /-! ## The engine's run -/
@@ -931,7 +931,7 @@ abbrev Opening.strategy (coins : LaneRandomness K × List SwitchRandomness) :
 theorem driverInv_start (s : QState) : DriverInv (first :: rest) (o.start first rest s).1 := by
   refine ⟨fun i level _ ↦ ⟨fun a ha ↦ absurd ha List.not_mem_nil, Nat.zero_le _⟩, fun _ ↦
     ⟨0, ?_, rfl, Nat.le_succ 0, fun i tr hi ↦ ?_, fun j _ ↦ rfl⟩⟩
-  · exact verifyWhir_sched (first :: rest) _
+  · exact verifyWhirWith_sched (first :: rest) _
   · have hi' : ([((⟨first.logDomain, fun _ ↦ [], o.firstLevels⟩ : Tree), o.shape.lanes)] :
         List (Tree × Nat))[i]? = some tr := hi
     rcases i with _ | i
@@ -964,7 +964,7 @@ theorem wordsOf_agree (coins : LaneRandomness K × List SwitchRandomness) (τ₁
     (o.wordsOf first rest coins τ₁).getD j (fun _ ↦ []) =
       (o.wordsOf first rest coins (τ₁ ++ τ₂)).getD j fun _ ↦ [] := by
   have h := iopRun_words_stable
-    (proveWhir (first :: rest) (levelLanes first o.words.toArray coins.1) o.claims coins.2)
+    (proveWhirWith (first :: rest) (levelLanes first o.words.toArray coins.1) o.weights coins.2)
     [] (challengesOf τ₂) [] (openingsOf τ₂) c₁ j
     [encodeFirst first (levelLanes first o.words.toArray coins.1)] τ₁ [] [] h₁ hj
   rw [List.append_nil, List.append_nil, ← challengesOf_append, ← openingsOf_append] at h
@@ -1119,7 +1119,7 @@ theorem opened_programmed (fuel : Nat) (s : QState)
     exact this
   obtain ⟨c', hc', hrest⟩ := Rpm.Free.after_append_iff.mp hfol'
   obtain ⟨rows, k', rfl, hrows⟩ := after_query_rows
-    (proveWhir (first :: rest) (levelLanes first o.words.toArray coins.1) o.claims coins.2)
+    (proveWhirWith (first :: rest) (levelLanes first o.words.toArray coins.1) o.weights coins.2)
     opening c' [encodeFirst first (levelLanes first o.words.toArray coins.1)]
     (Trace.transcript V₁) hc'
   have hrows' : rows = opening.2.map
@@ -1174,7 +1174,7 @@ theorem plantedAt_first (coins : LaneRandomness K × List SwitchRandomness)
   obtain ⟨x, T₂, rfl⟩ := List.exists_cons_of_ne_nil hne
   refine ⟨first, [], x, T₂, rfl, by simp [newAt], rfl, rfl, ?_⟩
   have h := iopRun_words_getElem?
-    (proveWhir (first :: rest) (levelLanes first o.words.toArray coins.1) o.claims coins.2)
+    (proveWhirWith (first :: rest) (levelLanes first o.words.toArray coins.1) o.weights coins.2)
     ⟨[encodeFirst first (levelLanes first o.words.toArray coins.1)],
       challengesOf (Trace.transcript (x :: T₂)), openingsOf (Trace.transcript (x :: T₂)), []⟩ 0
     (Nat.zero_lt_one)
@@ -1364,7 +1364,7 @@ theorem any_newHit (s : QState) (coins : LaneRandomness K × List SwitchRandomne
         ∃ i level' x', i < j ∧ (first :: rest)[i]? = some level' ∧ x' < 2 ^ level'.logDomain ∧
           W j x₀ = W i x') :
     Trace.Any (StepHit o first rest N coins) (o.start first rest s) (T₁ ++ x :: T₂) := by
-  have hrow : ∀ i, i ≤ j → ∀ y, rowAlong (first :: rest) o.claims (coinsInput o.words coins)
+  have hrow : ∀ i, i ≤ j → ∀ y, rowAlong (first :: rest) o.weights (coinsInput o.words coins)
       (Trace.transcript T₁) i y = W i y := fun i hi y ↦ by
     rw [hW]
     exact congrFun (planted_words o first rest coins T₁ x T₂ hfol j hnew T₁ (x :: T₂) rfl
@@ -1388,7 +1388,7 @@ theorem hit_of_bad (s : QState) (coins : LaneRandomness K × List SwitchRandomne
         plantedAlong (o.wordsOf first rest coins) (o.start first rest s) T))
     (hN : (hashedOf L).length ≤ N) :
     Trace.Any (StepHit o first rest N coins) (o.start first rest s) T ∨
-      GuessHit (first :: rest) o.claims (coinsInput o.words coins) (Trace.transcript T)
+      GuessHit (first :: rest) o.weights (coinsInput o.words coins) (Trace.transcript T)
         (freshHashed N (Trace.finalState (o.start first rest s) T).2.2.2 L) := by
   obtain ⟨hplanted, hpairs⟩ := planted_facts o first rest proverFuel s coins T hsteps hfol hne _ rfl
   obtain ⟨eEnd, hL⟩ := hend
@@ -1531,14 +1531,15 @@ theorem engine_run (hlevels : ladder o.shape.n o.shape.logInvRate = some (first 
   obtain ⟨c1, c2⟩ := coins
   rcases c2 with _ | ⟨r, c2⟩
   · exact hwf
-  obtain ⟨x, k, hx⟩ := proveWhir_send first next rest
-    (levelLanes first o.words.toArray c1) o.claims r c2
+  obtain ⟨x, k, hx⟩ := proveWhirWith_send first next rest
+    (levelLanes first o.words.toArray c1) o.weights r c2
   have hfol' : (Rpm.Free.query (.send x) fun _ ↦ k.toIop
       [encodeFirst first (levelLanes first o.words.toArray c1)]).Follows
         (Trace.transcript y.1) y.2 := by
     have h := hfol
     simp only [iopStrategy] at h
-    rw [show inputClaims o.commitment o.claim o.oodPoints = o.claims from rfl, hx] at h
+    rw [show (o.claim.claims o.commitment o.oodPoints).map WeightClaim.table = o.weights from rfl,
+      hx] at h
     exact h
   rw [show y.1 = [] from hnil] at hfol'
   exact Rpm.Free.not_follows_query_nil hfol'

@@ -172,7 +172,7 @@ theorem lift_liftCoins_proverCoins (shape : Shape) :
 
 /-- **The opening draws the prover's coins late with the same law**: the coins of `commit` drawn
 before the opening, and all of the prover's coins drawn after the seed. -/
-theorem lazyEq_lazyProve (shape : Shape) (commitment : Commitment) (claim : PcsClaim shape.n)
+theorem lazyEq_lazyProve (shape : Shape) (commitment : Commitment) (claim : AskClaim shape.n)
     (firstLevels : Array (Array Digest256))
     (usedWords : List E × List E → Vector K (2 ^ shape.n)) :
     LazyEq (lazyOps.lift (Rpm.liftCoins (sampleCommitRandomness shape)) >>= fun r ↦
@@ -190,7 +190,7 @@ theorem lazyEq_lazyProve (shape : Shape) (commitment : Commitment) (claim : PcsC
 
 /-- **The game draws the prover's coins late with the same law**: the Merkle-lazy game with the
 coins drawn where the real world draws them and with them drawn after the seed. -/
-theorem lazyEq_lazyGame (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem lazyEq_lazyGame (distinguisher : AskDistinguisher) :
     LazyEq (lazyGame false realPick distinguisher) (lazyGame true realPick distinguisher) := by
   unfold lazyGame lazyWorldWith
   refine LazyEq.bind_right _ fun choice ↦ ?_
@@ -207,7 +207,7 @@ theorem lazyEq_lazyGame (distinguisher : ZeroKnowledgeDistinguisher) :
 /-- **From `H2` to `H2'`** (`commit_coins_commute`): the Merkle-lazy commitment does not read the
 coins of `commit`, and the out-of-domain points and the seed read no coin of the prover, so
 drawing the prover's coins after them changes nothing. -/
-theorem commit_coins_commute (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem commit_coins_commute (distinguisher : AskDistinguisher) :
     Pr{let b ← hybrid2 distinguisher}[b = true] =
       Pr{let b ← hybrid2' realPick distinguisher}[b = true] := by
   refine EvalDistEq.prEvent_eq ?_ _

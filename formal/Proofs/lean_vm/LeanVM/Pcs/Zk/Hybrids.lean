@@ -44,28 +44,27 @@ open scoped ENNReal
 
 /-! ## The prover's words -/
 
-/-- **The leakage of the words** at an opening: the values of their multilinear extension at the
-claim's point and at the two out-of-domain points. -/
-def leakage (shape : Shape) (point : Vector E shape.n) (oodPoints : List E × List E)
+/-- **The leakage of the words** at an opening: the value asked of them (`Ask.valueOf`) and the
+values of their multilinear extension at the two out-of-domain points. -/
+def leakage (shape : Shape) (ask : Ask shape.n) (oodPoints : List E × List E)
     (words : Vector K (2 ^ shape.n)) : E × E × E :=
   let table := words.toList.map ofK
-  (multilinearEval table point.toList, multilinearEval table oodPoints.1,
-    multilinearEval table oodPoints.2)
+  (ask.valueOf words, multilinearEval table oodPoints.1, multilinearEval table oodPoints.2)
 
 open Classical in
 /-- **Words with a given leakage**, if there are any; the zero words otherwise. -/
-noncomputable def fakeWords (shape : Shape) (point : Vector E shape.n) (oodPoints : List E × List E)
+noncomputable def fakeWords (shape : Shape) (ask : Ask shape.n) (oodPoints : List E × List E)
     (values : E × E × E) : Vector K (2 ^ shape.n) :=
-  if h : ∃ words, leakage shape point oodPoints words = values then h.choose
+  if h : ∃ words, leakage shape ask oodPoints words = values then h.choose
   else Vector.replicate _ 0
 
 /-- The fake words have the leakage of any words that have it. -/
-theorem leakage_fakeWords (shape : Shape) (point : Vector E shape.n) (oodPoints : List E × List E)
+theorem leakage_fakeWords (shape : Shape) (ask : Ask shape.n) (oodPoints : List E × List E)
     (words : Vector K (2 ^ shape.n)) :
-    leakage shape point oodPoints
-        (fakeWords shape point oodPoints (leakage shape point oodPoints words)) =
-      leakage shape point oodPoints words := by
-  have h : ∃ w, leakage shape point oodPoints w = leakage shape point oodPoints words := ⟨words, rfl⟩
+    leakage shape ask oodPoints
+        (fakeWords shape ask oodPoints (leakage shape ask oodPoints words)) =
+      leakage shape ask oodPoints words := by
+  have h : ∃ w, leakage shape ask oodPoints w = leakage shape ask oodPoints words := ⟨words, rfl⟩
   unfold fakeWords
   split
   · rename_i h'
@@ -75,7 +74,7 @@ theorem leakage_fakeWords (shape : Shape) (point : Vector E shape.n) (oodPoints 
 /-- **How the prover's words are chosen** in `prove`: from the shape, the distinguisher's words,
 the commitment, the claim and the recomputed out-of-domain points. -/
 abbrev Picker : Type :=
-  (shape : Shape) → Vector K (2 ^ shape.n) → Commitment → PcsClaim shape.n → List E × List E →
+  (shape : Shape) → Vector K (2 ^ shape.n) → Commitment → AskClaim shape.n → List E × List E →
     Vector K (2 ^ shape.n)
 
 /-- The distinguisher's words. -/
@@ -84,7 +83,7 @@ def realPick : Picker := fun _ words _ _ _ ↦ words
 /-- **The simulator's words**: words with the leakage that the commitment and the claim state,
 which the distinguisher's words are not read for. -/
 noncomputable def fakePick : Picker := fun shape _ commitment claim oodPoints ↦
-  fakeWords shape claim.point oodPoints (claim.value, commitment.oodValues)
+  fakeWords shape claim.ask oodPoints (claim.value, commitment.oodValues)
 
 /-! ## The bad histories of the prover's moves -/
 
@@ -294,11 +293,11 @@ structure ProveView where
 /-- **The Merkle-lazy opening** of `claim` on `commitment`, the tree of level `0` having the
 levels `firstLevels`. With the coins of `commit` given (`early`), those of `prove` are drawn
 first, as in the real world; otherwise both are drawn together (`proverCoins`) after the
-out-of-domain points and the seed. The prover's program `proveWhir`, on the words `usedWords`
+out-of-domain points and the seed. The prover's program `proveWhirWith`, on the words `usedWords`
 gives from the recomputed out-of-domain points, asks its moves of `driveLazy`, from the
 verifier's program on the three claims; then the verifier's program runs on the proof, as in
 `Prover.proveWithHash`. The leaves of level `0` are recorded once the coins fix them. -/
-def lazyProve (shape : Shape) (commitment : Commitment) (claim : PcsClaim shape.n)
+def lazyProve (shape : Shape) (commitment : Commitment) (claim : AskClaim shape.n)
     (firstLevels : Array (Array Digest256)) (early : Option (LaneRandomness K))
     (usedWords : List E × List E → Vector K (2 ^ shape.n)) : M (Option Proof × ProveView) := do
   let earlyCoins ← early.mapM fun randomness ↦ do
@@ -307,12 +306,12 @@ def lazyProve (shape : Shape) (commitment : Commitment) (claim : PcsClaim shape.
   match ladder shape.n shape.logInvRate with
   | some levels@(first :: _) => do
     let oodPoints ← oodPointsWith ops.perm shape commitment.root
-    let seed ← claimSeedWith ops.perm shape commitment claim
+    let seed ← claim.seedWith ops.perm shape commitment
     let (randomness, coins) ← match earlyCoins with
       | some drawn => pure drawn
       | none => ops.lift (Rpm.liftCoins (proverCoins shape))
-    let claims := inputClaims commitment claim oodPoints
-    let verifier := verifyWhir levels claims
+    let claims := claim.claims commitment oodPoints
+    let verifier := verifyWhirWith levels (WeightClaim.read claims)
     let lanes := levelLanes first (usedWords oodPoints).toArray randomness
     let firstWord := encodeFirst first lanes
     ops.note (leafContents first.logDomain firstWord)
@@ -320,7 +319,8 @@ def lazyProve (shape : Shape) (commitment : Commitment) (claim : PcsClaim shape.
       ⟨verifier, ⟨seed, [], none⟩, [(⟨first.logDomain, fun _ ↦ [], firstLevels⟩, shape.lanes)],
         [], [], [], false, false, false⟩
     let (_, driver) ←
-      (((proveWhir levels lanes claims coins).moves id [firstWord]).interp
+      (((proveWhirWith levels lanes (claims.map WeightClaim.table) coins).moves id
+          [firstWord]).interp
         (driveLazy ops proverFuel (expectedOpening levels))).run start
     match driver.proof with
     | none => pure (none, ⟨oodPoints, driver.heard⟩)
@@ -342,10 +342,10 @@ structure TrimView where
 
 /-- **The Merkle-lazy world.** The distinguisher's choice; for a valid shape, the coins of `commit`
 unless `late`, the lazy tree of level `0` (`plantFirst`), the commitment of its root with the values
-of the distinguisher's words at the out-of-domain points, the distinguisher's point, the lazy
+of the distinguisher's words at the out-of-domain points, what the distinguisher asks, the lazy
 opening (`lazyProve`) on the words that `pick` gives, and the distinguisher's bit, with the view
 of the opening. -/
-def lazyWorldWith (late : Bool) (pick : Picker) (distinguisher : ZeroKnowledgeDistinguisher) :
+def lazyWorldWith (late : Bool) (pick : Picker) (distinguisher : AskDistinguisher) :
     M (Bool × Option TrimView) := do
   let choice ← ops.lift distinguisher
   if choice.shape.Valid then
@@ -357,8 +357,8 @@ def lazyWorldWith (late : Bool) (pick : Picker) (distinguisher : ZeroKnowledgeDi
     let table := choice.words.toList.map ofK
     let commitment : Commitment :=
       ⟨root, (multilinearEval table oodPoints.1, multilinearEval table oodPoints.2)⟩
-    let (point, decide) ← ops.lift (choice.choosePoint commitment)
-    let claim : PcsClaim choice.shape.n := ⟨point, multilinearEval table point.toList⟩
+    let (ask, decide) ← ops.lift (choice.chooseAsk commitment)
+    let claim : AskClaim choice.shape.n := ⟨ask, ask.valueOf choice.words⟩
     let (proof, view) ← lazyProve ops choice.shape commitment claim firstLevels early
       (pick choice.shape choice.words commitment claim)
     let bit ← ops.lift (decide proof)
@@ -393,7 +393,7 @@ def lazyOps : LazyOps (OracleComp LSpec) where
   note leaves := liftM (LSpec.query (.inr (.inr leaves)))
 
 /-- **The Merkle-lazy game** as a computation with the oracles `LSpec`. -/
-def lazyGame (late : Bool) (pick : Picker) (distinguisher : ZeroKnowledgeDistinguisher) :
+def lazyGame (late : Bool) (pick : Picker) (distinguisher : AskDistinguisher) :
     OracleComp LSpec (Bool × Option TrimView) :=
   lazyWorldWith lazyOps late pick distinguisher
 
@@ -439,7 +439,7 @@ noncomputable def runRom {α : Type} (x : StateT RomSim (StateT RomCache ProbCom
 /-- **The Merkle-lazy world in the two-oracle random-oracle model**: the bit, and the view of the
 opening. -/
 noncomputable def lazyWorld (late : Bool) (pick : Picker)
-    (distinguisher : ZeroKnowledgeDistinguisher) : ProbComp (Bool × Option TrimView) :=
+    (distinguisher : AskDistinguisher) : ProbComp (Bool × Option TrimView) :=
   runRom (simulateQ (lazyImpl plainBase) (lazyGame late pick distinguisher))
 
 /-- A computation of `ZSpec` among those of `LSpec`. -/
@@ -461,7 +461,7 @@ theorem simulateQ_embedZ_run {α : Type} (x : OracleComp ZSpec α) (σ : RomSim)
 
 /-- **Hybrid `H1` in the form of the hybrids after it**: `romWorld` is the game `zkGame`, read
 among the computations of `LSpec`, run as they are. -/
-theorem romWorld_eq (distinguisher : ZeroKnowledgeDistinguisher) :
+theorem romWorld_eq (distinguisher : AskDistinguisher) :
     romWorld distinguisher =
       runRom (simulateQ (lazyImpl plainBase) (embedZ (zkGame distinguisher))) := by
   simp only [romWorld, zkAdversary, Common.romRun2, Common.advS2, runRom, StateT.run'_eq,
@@ -471,12 +471,12 @@ theorem romWorld_eq (distinguisher : ZeroKnowledgeDistinguisher) :
 
 /-- **Hybrid `H2`**: the Merkle-lazy world on the distinguisher's words, the coins drawn where the
 real world draws them. -/
-noncomputable def hybrid2 (distinguisher : ZeroKnowledgeDistinguisher) : ProbComp Bool :=
+noncomputable def hybrid2 (distinguisher : AskDistinguisher) : ProbComp Bool :=
   Prod.fst <$> lazyWorld false realPick distinguisher
 
 /-- **Hybrid `H2'`**: the Merkle-lazy world with the coins of `commit` and of `prove` drawn
 together in `prove`, on the words that `pick` gives. -/
-noncomputable def hybrid2' (pick : Picker) (distinguisher : ZeroKnowledgeDistinguisher) :
+noncomputable def hybrid2' (pick : Picker) (distinguisher : AskDistinguisher) :
     ProbComp Bool :=
   Prod.fst <$> lazyWorld true pick distinguisher
 
@@ -509,7 +509,7 @@ noncomputable def loggedBase : RomBase (StateT (RomCache × List LazyEvent) Prob
   note leaves := modify fun s ↦ (s.1, s.2 ++ [.planted leaves])
 
 /-- **Hybrid `H2` with its log**: the bit, and the events in order. -/
-noncomputable def lazyWorldLogged (distinguisher : ZeroKnowledgeDistinguisher) :
+noncomputable def lazyWorldLogged (distinguisher : AskDistinguisher) :
     ProbComp (Bool × List LazyEvent) :=
   (fun r ↦ (r.1.1, r.2.2)) <$>
     ((simulateQ (lazyImpl loggedBase) (lazyGame false realPick distinguisher)).run'
@@ -543,13 +543,14 @@ theorem le_add_of_le_add {a b e e' : ℝ≥0∞} (h : a ≤ b + e) (he : e ≤ e
 /-! ## The words' step -/
 
 /-- **The prover's strategy in the Merkle-lazy opening**, on words and coins: the IOP view of
-`proveWhir` on the three claims, the oracle of level `0` its first matrix. -/
+`proveWhirWith` on the three claims, the oracle of level `0` its first matrix. -/
 def iopStrategy (shape : Shape) (levels : List Level) (first : Level) (commitment : Commitment)
-    (claim : PcsClaim shape.n) (oodPoints : List E × List E) (words : Vector K (2 ^ shape.n))
+    (claim : AskClaim shape.n) (oodPoints : List E × List E) (words : Vector K (2 ^ shape.n))
     (coins : LaneRandomness K × List SwitchRandomness) : Rpm.Free (Move Unit) Move.Answer Unit :=
-  let claims := inputClaims commitment claim oodPoints
+  let claims := claim.claims commitment oodPoints
   let lanes := levelLanes first words.toArray coins.1
-  (proveWhir levels lanes claims coins.2).toIop [encodeFirst first lanes]
+  (proveWhirWith levels lanes (claims.map WeightClaim.table) coins.2).toIop
+    [encodeFirst first lanes]
 
 /-- **The bad event of the words' step** on the view of a run of the Merkle-lazy world: the
 distinguisher's words do not take the commitment's values at the recomputed out-of-domain points,

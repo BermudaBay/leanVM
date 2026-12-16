@@ -492,7 +492,8 @@ theorem costsFit_proverCosts (L height width : Nat) :
   query _ := rfl
 
 /-- **The Merkle-lazy opening costs at most `proveCalls`** on levels it fits. -/
-theorem lazyProve_cost {shape : Shape} (commitment : Commitment) (claim : PcsClaim shape.n)
+theorem lazyProve_cost {shape : Shape} (hn : 2 ≤ shape.n) (commitment : Commitment)
+    (claim : AskClaim shape.n)
     (firstLevels : Array (Array Digest256)) (early : Option (LaneRandomness K))
     (usedWords : List E × List E → Vector K (2 ^ shape.n)) {levels : List Level}
     (hl : ladder shape.n shape.logInvRate = some levels) {height width L : Nat}
@@ -518,7 +519,8 @@ theorem lazyProve_cost {shape : Shape} (commitment : Commitment) (claim : PcsCla
             (first :: rest) +
           LeanPcs.Calls.whirCost (LeanPcs.Calls.verifierCosts height width) (first :: rest))
         (by omega)
-      refine LeanPcs.Calls.cost_bind (LeanPcs.Calls.claimSeedWith_cost hashCost_lazyOps _ _ _)
+      refine LeanPcs.Calls.cost_bind
+        (LeanPcs.Calls.AskClaim.seedWith_cost hashCost_lazyOps _ hn _ _)
         (fun _ ↦ ?_) (b := LeanPcs.Calls.whirCost
           (LeanPcs.Calls.proverCosts proverFuel L height width) (first :: rest) +
             LeanPcs.Calls.whirCost (LeanPcs.Calls.verifierCosts height width) (first :: rest))
@@ -539,12 +541,13 @@ theorem lazyProve_cost {shape : Shape} (commitment : Commitment) (claim : PcsCla
           (fun _ ↦ ?_) (Nat.zero_add _).le
         refine LeanPcs.Calls.cost_bind (interp_cost proverFuel _
           (costsFit_proverCosts L height width) _ _ _
-          (Or.inr (LeanPcs.Calls.verifyWhir_proverCost hf proverFuel _)))
+          (Or.inr (LeanPcs.Calls.verifyWhirWith_proverCost hf proverFuel _)))
           (fun r ↦ ?_) (Nat.le_refl _)
         split
         · exact Common.isWeightBound_pure _ _ _
         · refine LeanPcs.Calls.cost_bind (b := 0) (LeanPcs.Calls.pcsRunWithHash_cost
-            hashCost_lazyOps height width _ _ _ (LeanPcs.Calls.verifyWhir_verifierCost hf _) ?_)
+            hashCost_lazyOps height width _ _ _ (LeanPcs.Calls.verifyWhirWith_verifierCost hf _)
+            ?_)
             (fun r ↦ by split <;> exact Common.isWeightBound_pure _ _ _) (by omega)
           intro r hr
           obtain rfl := List.mem_singleton.1 hr
@@ -554,13 +557,13 @@ theorem lazyProve_cost {shape : Shape} (commitment : Commitment) (claim : PcsCla
 
 /-- **The opening at a valid shape** makes at most `2^33` queries of `H`. -/
 theorem lazyProve_le {shape : Shape} (h : shape.Valid) (commitment : Commitment)
-    (claim : PcsClaim shape.n) (firstLevels : Array (Array Digest256))
+    (claim : AskClaim shape.n) (firstLevels : Array (Array Digest256))
     (early : Option (LaneRandomness K))
     (usedWords : List E × List E → Vector K (2 ^ shape.n)) :
     Common.QueryCostAtMost (lazyProve lazyOps shape commitment claim firstLevels early usedWords)
       hashCost (2 ^ 33) := by
   obtain ⟨levels, hl, -⟩ := ladder_facts h
-  exact (lazyProve_cost commitment claim firstLevels early usedWords hl
+  exact (lazyProve_cost (LeanPcs.Calls.two_le_n h) commitment claim firstLevels early usedWords hl
     (LeanPcs.Calls.fits h hl)).mono (LeanPcs.Calls.calls_le h hl).2.1
 
 /-- The commitment's calls bound the lazy tree of level `0` and the out-of-domain points. -/
@@ -576,7 +579,7 @@ theorem plant_ood_le {shape : Shape} (h : shape.Valid) {first : Level} {rest : L
 /-- **The Merkle-lazy game's calls**: the distinguisher's `Q` and the honest side's, at most
 `2^34`. -/
 theorem lazyGame_hashCost (late : Bool) (pick : Picker)
-    (distinguisher : ZeroKnowledgeDistinguisher) (Q : Nat) (hD : distinguisher.CallsAtMost Q) :
+    (distinguisher : AskDistinguisher) (Q : Nat) (hD : distinguisher.CallsAtMost Q) :
     Common.QueryCostAtMost (lazyGame late pick distinguisher) hashCost (Q + 2 ^ 34) := by
   unfold lazyGame lazyWorldWith
   refine liftL_bind_cost distinguisher Q (2 ^ 34) _ hD _ fun choice rest hrest ↦ ?_
