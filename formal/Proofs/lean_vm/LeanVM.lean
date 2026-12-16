@@ -31,6 +31,7 @@ public import LeanVM.Pcs.Sound.Main
 public import LeanVM.Pcs.Complete.Theorem
 public import LeanVM.Pcs.Zk.Main
 public import LeanVM.ZkMode.Compose
+public import LeanVM.ZkMode.Witness
 
 public section
 

@@ -42,8 +42,10 @@ sides and the key's two OOD answers uniformly, computes the key claim's value as
 | `hybrid₄` → `hybrid₅`: the outer proof uniform | S | `1/2^192` |
 | `hybrid₅` → `ideal`: the stack's three values uniform | E, rank 9 | `0` |
 
-**Hypotheses.** `Run.Good`, the predicates the prover checks and the simulator keeps alike (§4.1),
-and three named ones:
+**Hypotheses.** `Run.Good`, the predicates the prover checks and the simulator keeps alike (§4.1):
+every challenge keeps them (`zkMode_zeroKnowledge`, the prover's rejection), or they fail with
+probability at most `δ`, which adds `δ` (`zkMode_zeroKnowledge_err`); their ranks are reached at every
+size (`stack_rank_witness`, `key_rank_witness`, `Witness.lean`). And three named ones:
 
 * `hZS`, `hZK : Opening.Zk`: each leanPCS opening is `ε`-simulatable from its claim, for every
   committed vector. This is Lemma Z in this model's form. `LeanPcs.Zk.zeroKnowledge_holds` and
@@ -417,6 +419,71 @@ theorem zkMode_zeroKnowledge (challenges : ZkPublic Statement → Coins Ch)
     Close (proverView challenges run secret pub w) (simulatorView challenges run pub)
       (εS + εK + 1 / 2 ^ 192) :=
   Close.bind_right_on (challenges pub) hgood fun ch hch ↦
+    (zkMode_zeroKnowledge_at (run pub ch) hch (secret pub w ch) (hZS ch) (hZK ch) (hcomp ch)).bind_left _
+
+/-- The mean of a constant plus a test. -/
+theorem Exp_const_add {α : Type} (c : Coins α) (a : Rat) (h : α → Rat) :
+    Exp c (fun x ↦ a + h x) = a + Exp c h := by
+  induction c with
+  | pure x => rfl
+  | query n k ih =>
+    simp only [Exp_query, ih, List.sum_ofFn, Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ,
+      Fintype.card_fin, nsmul_eq_mul]
+    field_simp
+    push_cast
+    ring
+
+theorem Exp_nonneg {α : Type} (c : Coins α) {h : α → Rat} (hh : ∀ x, 0 ≤ h x) : 0 ≤ Exp c h := by
+  induction c with
+  | pure x => exact hh x
+  | query n k ih =>
+    rw [Exp_query, List.sum_ofFn]
+    exact div_nonneg (Finset.sum_nonneg fun i _ ↦ ih i) (by positivity)
+
+theorem Exp_mono {α : Type} (c : Coins α) {u v : α → Rat} (h : ∀ x, u x ≤ v x) : Exp c u ≤ Exp c v := by
+  have := Exp_nonneg c (h := fun x ↦ v x - u x) fun x ↦ by linarith [h x]
+  rw [Exp_sub] at this
+  linarith
+
+/-- **A common prefix whose bad values have probability at most `δ`**: continuations within `ε`
+where `P` holds give binds within `ε + δ`. -/
+theorem Close.bind_right_err {α β : Type} (c : Coins α) {P : α → Prop} {δ : Rat}
+    (hc : Pr c (fun a ↦ ¬ P a) ≤ δ) {f g : α → Coins β} {ε : Rat} (hε : 0 ≤ ε)
+    (h : ∀ a, P a → Close (f a) (g a) ε) : Close (c >>= f) (c >>= g) (ε + δ) := by
+  classical
+  intro t ht
+  rw [Exp_bind, Exp_bind]
+  have hbound : ∀ a, (Exp (f a) t - Exp (g a) t ≤ ε + (if ¬ P a then 1 else 0)) ∧
+      (Exp (g a) t - Exp (f a) t ≤ ε + (if ¬ P a then 1 else 0)) := by
+    intro a
+    by_cases hP : P a
+    · simpa [hP] using h a hP t ht
+    · have h1 := Exp_mem (f a) ht; have h2 := Exp_mem (g a) ht
+      simp only [hP, not_false_eq_true, ite_true]
+      constructor <;> linarith [h1.1, h1.2, h2.1, h2.2]
+  have hPr : Exp c (fun a ↦ ε + (if ¬ P a then 1 else 0)) = ε + Pr c (fun a ↦ ¬ P a) := by
+    rw [Exp_const_add, Pr_eq_exp]
+    congr 1
+    exact Exp_congr _ fun a ↦ by by_cases hP : P a <;> simp [hP]
+  constructor
+  · rw [← Exp_sub]
+    exact (Exp_mono c fun a ↦ (hbound a).1).trans (by rw [hPr]; linarith)
+  · rw [← Exp_sub]
+    exact (Exp_mono c fun a ↦ (hbound a).2).trans (by rw [hPr]; linarith)
+
+/-- **zk-mode proofs are zero knowledge, without rejection**: as `zkMode_zeroKnowledge`, but a
+challenge may break the predicates (`Run.Good`) with probability at most `δ`, which adds `δ`. -/
+theorem zkMode_zeroKnowledge_err (challenges : ZkPublic Statement → Coins Ch)
+    (run : ZkPublic Statement → Ch → Run PS PK)
+    (secret : (pub : ZkPublic Statement) → Witness → (ch : Ch) → Secret (run pub ch))
+    (pub : ZkPublic Statement) (w : Witness) {εS εK δ : Rat} (hεS : 0 ≤ εS) (hεK : 0 ≤ εK)
+    (hbad : Pr (challenges pub) (fun ch ↦ ¬ (run pub ch).Good) ≤ δ)
+    (hZS : ∀ ch, (run pub ch).stackOpening.Zk (run pub ch).stackClaim εS)
+    (hZK : ∀ ch, (run pub ch).keyOpening.Zk (run pub ch).keyClaim εK)
+    (hcomp : ∀ ch, (secret pub w ch).KeyClaimComplete) :
+    Close (proverView challenges run secret pub w) (simulatorView challenges run pub)
+      (εS + εK + 1 / 2 ^ 192 + δ) :=
+  Close.bind_right_err (challenges pub) hbad (by positivity) fun ch hch ↦
     (zkMode_zeroKnowledge_at (run pub ch) hch (secret pub w ch) (hZS ch) (hZK ch) (hcomp ch)).bind_left _
 
 end Game

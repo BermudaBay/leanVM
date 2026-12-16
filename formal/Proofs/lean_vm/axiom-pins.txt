@@ -58,6 +58,9 @@ LeanPcs.Zk.zeroKnowledge_holds
 LeanPcs.Zk.weightedZeroKnowledge_holds
 ZkMode.zkMode_zeroKnowledge
 ZkMode.zkMode_zeroKnowledge_at
+ZkMode.zkMode_zeroKnowledge_err
+ZkMode.stack_rank_witness
+ZkMode.key_rank_witness
 ZkMode.reveals_uniform
 ZkMode.stack_reveals_uniform
 ZkMode.key_reveals_uniform
