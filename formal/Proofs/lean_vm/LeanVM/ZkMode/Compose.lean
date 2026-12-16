@@ -49,7 +49,9 @@ messages and the key's two OOD answers uniformly, computes the key claim's value
 **Hypotheses.** `Run.Good`, the predicates the prover checks and the simulator keeps alike (§4.1):
 every challenge keeps them (`zkMode_zeroKnowledge`, the prover's rejection), or they fail with
 probability at most `δ`, which adds `δ` (`zkMode_zeroKnowledge_err`); their ranks are reached at every
-size (`stack_rank_witness`, `key_rank_witness`, `Witness.lean`). And three named ones:
+size (`stack_rank_witness`, `key_rank_witness`, `Witness.lean`), and for uniform public coins
+`δ ≤ 60/2^64 + (2 m_S + 2 m_K + 3 l + 2)/2^192` (`pr_not_good_le`, `zkMode_zeroKnowledge_delta`,
+`Delta.lean`). And three named ones:
 
 * `hZS`, `hZK : Opening.Zk`: each leanPCS opening is `ε`-simulatable from its claim, for every
   committed vector. This is Lemma Z in this model's form. `LeanPcs.Zk.zeroKnowledge_holds` and
