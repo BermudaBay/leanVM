@@ -74,6 +74,14 @@ theorem ofK_add (a b : K) : ofK (a + b) = ofK a + ofK b := by
 
 theorem ofK_zero : ofK 0 = 0 := by rw [ofK_def, E.zero_def]
 
+/-- A revealed value reads no zero word: past `M` the words are zero, so `N ≥ M` words reveal
+what `M` do. -/
+theorem reveal_trunc {M N : Nat} (hMN : M ≤ N) (c : Nat → E) {words : Nat → K}
+    (h : ∀ i, M ≤ i → words i = 0) : reveal N c words = reveal M c words := by
+  refine (Finset.sum_subset (Finset.range_subset_range.mpr hMN) fun i _ hi ↦ ?_).symm
+  rw [Finset.mem_range, not_lt] at hi
+  rw [h i hi, ofK_zero, mul_zero]
+
 /-- The mask alone reveals its share. -/
 theorem reveal_mask {m N : Nat} (c : Nat → E) (start : Nat) (hN : start + m ≤ N) (mask : Fin m → K) :
     reveal N c (placeMask (fun _ ↦ 0) start mask) = maskShare c start mask := by

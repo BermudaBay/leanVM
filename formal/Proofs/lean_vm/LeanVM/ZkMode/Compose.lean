@@ -65,8 +65,11 @@ size (`stack_rank_witness`, `key_rank_witness`, `Witness.lean`), and for uniform
   of the sent padded scalars and the revealed outer proof.
 
 Lemma Rec is in the model's types: the counts, the record's rows, the weights and the places are the
-`Run`'s, so the witness cannot change them (proved of the recorder in nubia's `formal/Step2/Spec/Rec.lean`, tested
-in the Rust, `zk_proofs_of_two_witnesses_have_one_shape`).
+`Run`'s, so the witness cannot change them. `Rec.lean` proves it of a transcription of the Rust's
+recorder: the record's shape is its program's, its counts its Const/Node tags', the keys' weights in
+`pull_back` and the key vector's place the shape's (`Rec.run_shape`, `Rec.srun_counts`, `Rec.keys_eq`,
+`Rec.keyPlace_eq`). `README.md` cites the Rust for `x + k` and lists what stays modelled;
+`cli/ZkViewCheck.lean` compares this model's view with one Rust proof's.
 -/
 
 @[expose] public section
