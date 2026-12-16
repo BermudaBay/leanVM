@@ -255,22 +255,23 @@ theorem sides_close (A B C : E) {e₁ e₂ : E} (h₁ : e₁ ≠ 0) (h₂ : e₂
 /-! ## The outer proof -/
 
 /-- **Lemma S.** The outer proof's revealed values, the Libra messages and the sides, are within
-`1/2^192` of a uniform pair of them whatever the rows, when `α ≠ 0`, `e₁, e₂ ≠ 0` and `e₁ ≠ e₂`. -/
-theorem outer_close {l : Nat} (tau : Fin l → E) {alpha : E} (halpha : alpha ≠ 0) (L S : Fin l → E)
-    (A B C : E) {e₁ e₂ : E} (h₁ : e₁ ≠ 0) (h₂ : e₂ ≠ 0) (h₁₂ : e₁ ≠ e₂) :
-    Close (do let g ← libraMask l; let d ← dummies; pure (libraMessages tau alpha L S g, sides A B C e₁ e₂ d))
-      (do let m ← libraMask l; let t ← uniformTriple; pure (m, t)) (1 / 2 ^ 192) := by
-  have h₁' : Close (do let g ← libraMask l; let d ← dummies; pure (libraMessages tau alpha L S g, sides A B C e₁ e₂ d))
-      (do let m ← libraMask l; let d ← dummies; pure (m, sides A B C e₁ e₂ d)) 0 := by
-    have := (close_of_uniformOn (libra_uniform tau halpha L S) (libraMask_uniformOn l)).bind_left
-      fun m ↦ (do let d ← dummies; pure (m, sides A B C e₁ e₂ d) : Coins _)
+`1/2^192` of a uniform pair of them whatever the rows, when `α ≠ 0`, `e₁, e₂ ≠ 0` and `e₁ ≠ e₂`. The
+rows' shares `L`, `S` of the rounds may depend on the dummy rows (the rounds fold them in). -/
+theorem outer_close {l : Nat} (tau : Fin l → E) {alpha : E} (halpha : alpha ≠ 0)
+    (L S : (E × E) × (E × E) → Fin l → E) (A B C : E) {e₁ e₂ : E} (h₁ : e₁ ≠ 0) (h₂ : e₂ ≠ 0)
+    (h₁₂ : e₁ ≠ e₂) :
+    Close (do let d ← dummies; let g ← libraMask l; pure (libraMessages tau alpha (L d) (S d) g, sides A B C e₁ e₂ d))
+      (do let t ← uniformTriple; let m ← libraMask l; pure (m, t)) (1 / 2 ^ 192) := by
+  have h₁' : Close (do let d ← dummies; let g ← libraMask l; pure (libraMessages tau alpha (L d) (S d) g, sides A B C e₁ e₂ d))
+      (do let d ← dummies; let m ← libraMask l; pure (m, sides A B C e₁ e₂ d)) 0 := by
+    refine Close.bind_right _ fun d ↦ ?_
+    have := (close_of_uniformOn (libra_uniform tau halpha (L d) (S d)) (libraMask_uniformOn l)).bind_left
+      fun m ↦ (pure (m, sides A B C e₁ e₂ d) : Coins _)
     rwa [bind_map_left] at this
-  have h₂' : Close (do let m ← libraMask l; let d ← dummies; pure (m, sides A B C e₁ e₂ d))
-      (do let m ← libraMask l; let t ← uniformTriple; pure (m, t)) (1 / 2 ^ 192) := by
-    refine Close.bind_right _ fun m ↦ ?_
-    have := (sides_close A B C h₁ h₂ h₁₂).map (Prod.mk m)
-    rw [Functor.map_map, map_eq_bind_pure_comp, map_eq_bind_pure_comp] at this
-    exact this
+  have h₂' : Close (do let d ← dummies; let m ← libraMask l; pure (m, sides A B C e₁ e₂ d))
+      (do let t ← uniformTriple; let m ← libraMask l; pure (m, t)) (1 / 2 ^ 192) := by
+    have := (sides_close A B C h₁ h₂ h₁₂).bind_left fun t ↦ (do let m ← libraMask l; pure (m, t) : Coins _)
+    rwa [bind_map_left] at this
   simpa only [zero_add] using h₁'.trans h₂'
 
 end ZkMode

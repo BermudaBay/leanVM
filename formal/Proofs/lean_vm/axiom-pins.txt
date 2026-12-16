@@ -71,3 +71,5 @@ ZkMode.libra_uniform
 ZkMode.sides_c
 ZkMode.sides_close
 ZkMode.outer_close
+ZkMode.sumcheck_complete
+ZkMode.Secret.keyClaimComplete
