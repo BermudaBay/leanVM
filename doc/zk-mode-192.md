@@ -4,7 +4,11 @@ This note designs an opt-in zero-knowledge mode for leanVM on main past #1160 (`
 128-bit security). It has three parts:
 
 - **Stage 1.** The hiding commitment and opening come from leanPCS, leanVM's PCS plus ZOOK [ZOOK]. #1179 is han0110's
-  draft PR on `leanEthereum/leanVM` branch `lean-pcs`.
+  draft PR on `leanEthereum/leanVM` branch `lean-pcs`. Its zero knowledge is proved in Lean for point openings, on
+  `leanEthereum/leanVM` branch `lean-pcs-security`: `LeanPcs.Zk.zeroKnowledge_holds` from commit `e4a310462`,
+  `LeanPcs.theorems_hold` (extraction, completeness, zero knowledge) from `5851bdb96`, branch head `15b58dda6`. This
+  repository's branch `nubia/lean-pcs-zk-weighted` (`c7c2fdf39`, on `15b58dda6`) extends it to the weighted opening
+  of section 2.5: `LeanPcs.Zk.weightedZeroKnowledge_holds` (section 4, Lemma Z).
 - **Stages 2 and 3.** These come from trilitech's zk mode (`trilitech/leanVM` branch `zk-mode`, head `1505813f0`, by
   Arthur Breitman, MIT/Apache-2.0): one-time pads over the hidden scalars, the verifier's recording mode, and the
   Libra-masked Spartan outer proof [VEIL, Libra, Spartan].
@@ -140,7 +144,8 @@ window, each ring claim `Phi(eq(point, .))` on `q_keccak`'s, the mask claim `lam
 rounds are a sumcheck over the lanes of `sum_lane sum_cell W f`, so the prover (`open_terms_at_rate`) runs them on each
 lane's values `sum_cell M(cell) f(cell, lane)`, as #1179's point opening does, and never holds `W` densely. The round
 polynomials are those of the same sum, so the proof is the dense path's byte for byte (`terms_open_as_their_dense_weight`):
-the verifier, the transcript and the HVZK argument are unchanged, and no new lemma is needed.
+the verifier, the transcript and the HVZK argument (Lemma Z's weighted theorem) are unchanged, and no new lemma is
+needed.
 
 ### 2.6 The auxiliary values and the outer proof
 
@@ -197,12 +202,12 @@ each labelled with what it rests on:
 
 | lemma | statement | basis |
 | --- | --- | --- |
-| **Z (leanPCS openings)** | Given the claim (commitment, weight, value), one opening of a fresh commitment is simulatable. | **ZOOK's published HVZK theorem** for its IOPP (Construction 11.1), which is for linear constraints on interleaved codes (the reference implementation's R1CS path opens a general linear claim, `prove_linear_in_transcript`). **Not covered verbatim**: #1179's six adaptations (novel basis, no empty-lane skipping, aux-cell order, base-field seeds and masks with extension-field challenges, multilinear OOD points, the tail sumcheck) and this note's weighted claim. #1179's own docs state its HVZK without a proof for the adaptations. |
+| **Z (leanPCS openings)** | Given the claim (commitment, weight, value), one opening of a fresh commitment is simulatable. | **Proved in Lean** for leanPCS's Lean specification, in the random-permutation model, within `(Q + 2^52) / 2^128 + (Q + 2^82)^2 / 2^508` for `Q` permutation calls (`zeroKnowledgeBound`), axioms `propext`, `Classical.choice`, `Quot.sound` only. Point openings: `LeanPcs.Zk.zeroKnowledge_holds` (`leanEthereum/leanVM` branch `lean-pcs-security`, commit `e4a310462`; `LeanPcs.theorems_hold` from `5851bdb96`; head `15b58dda6`), which covers #1179's six adaptations (novel basis, no empty-lane skipping, aux-cell order, base-field seeds and masks with extension-field challenges, multilinear OOD points, the tail sumcheck). Weighted openings: `LeanPcs.Zk.weightedZeroKnowledge_holds` (branch `nubia/lean-pcs-zk-weighted`, `c7c2fdf39`), the distinguisher choosing `W` and the binding, the simulator given the shape, the commitment's two OOD values and `<W, words>`. Both are one proof over a distinguisher that asks either. ZOOK's HVZK theorem for Construction 11.1 is the paper argument they formalize. |
 | **E (evaluation masking)** | Each commitment reveals three `E` values of its polynomial: two OOD answers and the claim value, which is `T` for the stack and the public key claim for the key vector. With 16 fresh uniform `K` words that no other message depends on, the values are uniform and independent of the data whenever the `9 x 16` `K`-matrix of the three weights restricted to those words has rank 9 (for the key commitment, rank 6 on the two OOD weights, since its claim value is public anyway). | **New**, elementary linear algebra; it is the masking rule of the leanPCS EIP draft's security considerations. The prover checks the rank and re-proves on failure (section 4.1). |
 | **P (pads)** | `x + k`, with `k` a fresh uniform key used for no other scalar and appearing nowhere else in the view, is uniform and independent of `x`. | **VEIL [DHRR26]**, the padded-transcript compiler. The keys appear only in the outer proof (Lemma S) and the key opening (Lemma Z given Lemma E). |
 | **Rec (the record)** | The recorder over `Sym` records exactly the plain verifier's checks; the counts depend on the shape alone. | **VEIL [DHRR26] Lemma 4.3**, for the recording interpretation. Its correctness for this verifier is a property of the code, tested (`zk_proofs_of_two_witnesses_have_one_shape`, record-at-keys tests); not formalized. |
 | **S (outer proof)** | `s_g`, the round coefficients and `a`, `b` are uniform, and `c` is within `1/|E|` of uniform, when `alpha != 0`, `e_1, e_2 != 0` and `e_1 != e_2`. | **Libra's mask lemma [XZZPS19]** for `s_g` and the rounds. The dummy-row argument for `a`, `b`, `c` is **trilitech's Lemma S, new and unproven formally** (a short counting argument, their section 4.9). |
-| **M (roots)** | The roots and paths are simulatable. | Inside Lemma Z: ZOOK's seeds give unsalted leaves their min-entropy (ZOOK section 11, Appendix B, which #1179 follows). |
+| **M (roots)** | The roots and paths are simulatable. | Inside Lemma Z, and proved with it (its Merkle hybrids): ZOOK's seeds give unsalted leaves their min-entropy (ZOOK section 11, Appendix B, which #1179 follows). |
 
 **The simulator.** Given the statement and the shape, it:
 
@@ -215,8 +220,7 @@ each labelled with what it rests on:
 
 **The hybrids.** Their distances add:
 
-- `epsilon_Z`, once per opening: ZOOK's bound, about `Q 2^-256` per opening in the random-permutation model for its
-  seeds;
+- `epsilon_Z`, once per opening: `zeroKnowledgeBound Q`, Lemma Z's Lean bound in the random-permutation model;
 - `5 / |E|` for Lemma S;
 - zero for Lemmas P and E, on the accepted transcripts.
 
@@ -235,16 +239,19 @@ fresh seeds. Soundness is unaffected: restarting is open to any prover.
 
 ### 4.2 What is not established
 
-- **Lemma Z for this instantiation.** ZOOK's theorem covers ZOOK's construction. #1179's adaptations and the weighted
-  claim need their own proof, or a check that the theorem's hypotheses survive them. Adaptation 4 (seeds and masks in
-  `K`, challenges in `E`) is the one closest to the `K`-rank conditions that troubled trilitech's stage 1. The ePrint
-  text could not be read from the build machine, so the theorem's exact hypotheses are quoted from #1179 and the
-  reference implementation's README, not from the paper.
-- **Lemmas E, Rec and S.** They are argued here and in trilitech's note, not formalized.
+- **Lemma Z: the specification, not the code.** The theorems are about the Lean specification at `15b58dda6`.
+  Upstream's `lean-pcs` has since moved to `7e6b57732`, a refactor of the specification with the proof bytes
+  unchanged, and `lean-pcs-security` is not yet rebased onto it. That the Rust computes the specification is not
+  proved. For weighted openings it is checked by reading only: `weighted_seed` against `weightedBytes`, the three
+  claims against `weightedClaims` (`Spec/Schemes/LeanPcsWeighted.lean`). The specification takes `W` as a table, so the verifier's
+  `weight` callback must be its multilinear extension, which the Rust leaves to the caller. The terms opening is
+  covered through its byte-identical proof (`terms_open_as_their_dense_weight`), a test. Each theorem covers one
+  opening of one fresh commitment.
+- **Lemmas E, Rec and S.** They are argued here and in trilitech's note, not formalized. Lemma S is unproven.
 - **The composition.** Lemma Z for the stack, then the outer proof, then Lemma Z for the keys is written as hybrids,
-  not proved in full. In particular, the stack opening's simulator must not need the stack's masks after Lemma E has
-  used them: the masks appear only in the three revealed values and in the opening, which Lemma Z simulates given its
-  claim.
+  not proved, in Lean or in full. In particular, the stack opening's simulator must not need the stack's masks after
+  Lemma E has used them: the masks appear only in the three revealed values and in the opening, which Lemma Z
+  simulates given its claim.
 
 ## 5. Cost model, for the nubia pipeline
 
