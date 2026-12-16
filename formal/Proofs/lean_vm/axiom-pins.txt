@@ -56,3 +56,15 @@ LeanPcs.extraction_holds
 LeanPcs.Complete.completeness_holds
 LeanPcs.Zk.zeroKnowledge_holds
 LeanPcs.Zk.weightedZeroKnowledge_holds
+ZkMode.zkMode_zeroKnowledge
+ZkMode.zkMode_zeroKnowledge_at
+ZkMode.reveals_uniform
+ZkMode.stack_reveals_uniform
+ZkMode.key_reveals_uniform
+ZkMode.claimWeight_on_mask
+ZkMode.maskPlace_past
+ZkMode.keyPlace_past
+ZkMode.libra_uniform
+ZkMode.sides_c
+ZkMode.sides_close
+ZkMode.outer_close

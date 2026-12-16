@@ -30,6 +30,7 @@ public import LeanVM.Guest.B1.Whir.CHonNamed
 public import LeanVM.Pcs.Sound.Main
 public import LeanVM.Pcs.Complete.Theorem
 public import LeanVM.Pcs.Zk.Main
+public import LeanVM.ZkMode.Compose
 
 public section
 
@@ -89,5 +90,11 @@ theorem LeanPcs.theorems_hold :
 /-- info: 'LeanPcs.theorems_hold' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms LeanPcs.theorems_hold
+
+/--
+info: 'ZkMode.zkMode_zeroKnowledge' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.zkMode_zeroKnowledge
 
 end
