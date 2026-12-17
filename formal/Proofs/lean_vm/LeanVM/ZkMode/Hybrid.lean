@@ -152,10 +152,14 @@ theorem simCommit_len (sh : LeanPcs.Shape) (W : SimWorld) :
 
 /-! ## The key's part -/
 
-/-- **The witness satisfies the record** at every walk and stack mask. -/
-def FsSecret.RowsHold (s : FsSecret) : Prop :=
-  ∀ (w : Walk) mS (x : Fin w.rows),
-    (w.record x 0).eval (s.values w mS) * (w.record x 1).eval (s.values w mS) = (w.record x 2).eval (s.values w mS)
+/-- **A walk's results on the simulator's state** are among the walk's. -/
+theorem sim_returns {α : Type} {P : α → Prop} :
+    ∀ {c : Rpm.Comp α}, c.Returns P → ∀ W, Always ((sim c).run W) fun r ↦ P r.1
+  | .pure _, h, _ => h
+  | .query q k, h, W => by
+    change Always ((zkSimulator.handle q >>= fun r ↦ sim (k r)).run W) _
+    rw [StateT.run_bind]
+    exact Always.bind (Always.true _) fun r _ ↦ sim_returns (h r.1) r.2
 
 variable (p : Proto) (s : FsSecret)
 
@@ -181,8 +185,9 @@ noncomputable def keyIA (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS 
     else pure (.inl 2)
   else pure (.inl 2)
 
-theorem keyI_close_A (hrows : s.RowsHold) (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) (w : Walk) (keys : Fin w.padded → E) (oc : OuterCh w.rounds)
+theorem keyI_close_A (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
+    (ptsS : List E × List E) (w : Walk) (hrows : ∀ mS, w.Holds (s.values w mS)) (keys : Fin w.padded → E)
+    (oc : OuterCh w.rounds)
     (hα : (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).alpha ≠ 0) :
     CloseS (keyI p s lvS mS cS ptsS w keys oc) (keyIA p s lvS mS cS ptsS w keys oc) 0 := by
   unfold keyI keyIA keyTail
@@ -202,7 +207,7 @@ theorem keyI_close_A (hrows : s.RowsHold) (lvS : Array (Array Digest256)) (mS : 
       (w.run p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyClaimOf (s.values w mS + keys)
         ((s.at w p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).outer mS g d) :=
     (s.at w p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyClaimComplete hα
-      (fun mS' x ↦ hrows w mS' x) mS g d keys mK
+      (fun mS' x ↦ hrows mS' x) mS g d keys mK
   have e2 : (Ask.weighted (toWeight (w.run p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyVars
       (w.run p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyWeight) fin.2 :
         Ask (⟨(w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyVars, p.keyRate⟩ : LeanPcs.Shape).n).valueOf
@@ -285,12 +290,13 @@ noncomputable def walkB (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS 
     simKey p lvS cS ptsS w (s.values w mS + keys) oc (stackT p s mS w)
   else pure (.inl 1)
 
-theorem walkI_close_B (hrows : s.RowsHold) (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
+theorem walkI_close_B (hv : s.Valid p) (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
     (ptsS : List E × List E) : CloseS (walkI p s lvS mS cS ptsS) (walkB p s lvS mS cS ptsS) (1 / 2 ^ 192) := by
   unfold walkI walkB
-  refine CloseS.bind_right _ fun w ↦ CloseS.bind_right _ fun keys ↦ CloseS.bind_right _ fun oc ↦ ?_
+  refine CloseS.bind_right_on _ (sim_returns (hv cS)) fun w hw ↦
+    CloseS.bind_right _ fun keys ↦ CloseS.bind_right _ fun oc ↦ ?_
   refine CloseS.ite _ (fun hg ↦ ?_) fun _ ↦ (CloseS.of_eq rfl).mono (by norm_num)
-  exact (((keyI_close_A p s hrows lvS mS cS ptsS w keys oc hg.2.2.2.2.1).trans
+  exact (((keyI_close_A p s lvS mS cS ptsS w hw keys oc hg.2.2.2.2.1).trans
     (keyIA_close_B p s lvS mS cS ptsS w keys oc)).trans (keyIB_close_C p s lvS mS cS ptsS w keys oc hg)).mono
     (by norm_num)
 
@@ -433,7 +439,7 @@ noncomputable def attemptD : StateT SimWorld Coins (Nat ⊕ FsView) := do
     else pure (.inl 1)
   else pure (.inl 1)
 
-theorem attemptI_close_D (hrows : s.RowsHold) : CloseS (attemptI p s) (attemptD p s) (1 / 2 ^ 192) := by
+theorem attemptI_close_D (hv : s.Valid p) : CloseS (attemptI p s) (attemptD p s) (1 / 2 ^ 192) := by
   unfold attemptI attemptD
   refine CloseS.bind_right _ fun mS ↦ ?_
   refine CloseS.ite _ (fun _ ↦ ?_) fun _ ↦ (CloseS.of_eq rfl).mono (by norm_num)
@@ -445,7 +451,7 @@ theorem attemptI_close_D (hrows : s.RowsHold) : CloseS (attemptI p s) (attemptD 
     show reveal (2 ^ p.stackShape.n) (oodWeight p.stackShape.n c.2.2.2) (placeMask s.stack p.stackMaskAt mS) =
       oodS p s c.2.2 mS 1 from rfl]
   refine CloseS.ite _ (fun _ ↦ ?_) fun _ ↦ (CloseS.of_eq rfl).mono (by norm_num)
-  exact ((walkI_close_B p s hrows _ _ _ _).trans (walkB_close_T p s _ _ _ _)).mono (by norm_num)
+  exact ((walkI_close_B p s hv _ _ _ _).trans (walkB_close_T p s _ _ _ _)).mono (by norm_num)
 
 /-- **The joint step at the stack** (rank 6 at its points, then rank 9 at each walk). -/
 theorem attemptD_close_sim : CloseS (attemptD p s) (simAttempt p) 0 := by
@@ -478,8 +484,8 @@ theorem attemptD_close_sim : CloseS (attemptD p s) (simAttempt p) 0 := by
     exact CloseS.lift_drop _ _
 
 /-- **One attempt**: the ideal world's and the simulator's are within `1/2^192`. -/
-theorem attempt_close (hrows : s.RowsHold) : CloseS (attemptI p s) (simAttempt p) (1 / 2 ^ 192) :=
-  ((attemptI_close_D p s hrows).trans (attemptD_close_sim p s)).mono (by norm_num)
+theorem attempt_close (hv : s.Valid p) : CloseS (attemptI p s) (simAttempt p) (1 / 2 ^ 192) :=
+  ((attemptI_close_D p s hv).trans (attemptD_close_sim p s)).mono (by norm_num)
 
 /-! ## Zero knowledge -/
 
@@ -500,16 +506,17 @@ outer proof's and `δ`'s Fiat–Shamir challenges by calls of `π`, sending the 
 outer proof, committing the masked key vector, opening both with leanPCS, and giving up when a
 predicate of `Run.Good` fails), then any distinguisher `D` of the view with `π` and `π⁻¹`, and the
 simulator's world (`zkSim`: given only the public side `p`, programming `π`), output `true` with
-probabilities within `zkModeBound (n A + Q_D) n`. Attempts of at most `A` calls and a distinguisher
-of at most `Q_D`; the witness satisfies the record (`hrows`). -/
-theorem zeroKnowledge_holds (p : Proto) (s : FsSecret) (hrows : s.RowsHold) (D : Option FsView → Rpm.Comp Bool)
-    (n : Nat) {A QD : Nat} (hA : ∀ h, (attempt p s h).CallsAtMost A)
-    (hD : ∀ v, (D v).QueryCostAtMost Rpm.permutationCallCost QD) :
-    Pr (Rpm.run (realEnv (zkReal p s D n))) (· = true) - Pr (zkSim p D n) (· = true) ≤ zkModeBound (n * A + QD) n ∧
+probabilities within `zkModeBound (n A + Q_D) n`, `A = p.attemptCalls` the calls of an attempt
+(`attempt_calls`), for a distinguisher of at most `Q_D` calls and a valid witness (`hv`: the record
+holds at every walk the statement's walk stage produces, `Rec.rows_hold` from the plain walk). -/
+theorem zeroKnowledge_holds (p : Proto) (s : FsSecret) (hv : s.Valid p) (D : Option FsView → Rpm.Comp Bool)
+    (n : Nat) {QD : Nat} (hD : ∀ v, (D v).QueryCostAtMost Rpm.permutationCallCost QD) :
+    Pr (Rpm.run (realEnv (zkReal p s D n))) (· = true) - Pr (zkSim p D n) (· = true) ≤
+        zkModeBound (n * p.attemptCalls + QD) n ∧
       Pr (zkSim p D n) (· = true) - Pr (Rpm.run (realEnv (zkReal p s D n))) (· = true) ≤
-        zkModeBound (n * A + QD) n := by
-  have h1 := zkReal_close_ideal p s D n hA hD
-  have h2 := (ideal_close_sim p s D n (attempt_close p s hrows)).pr (· = true)
+        zkModeBound (n * p.attemptCalls + QD) n := by
+  have h1 := zkReal_close_ideal p s D n (attempt_calls p s) hD
+  have h2 := (ideal_close_sim p s D n (attempt_close p s hv)).pr (· = true)
   have e : (n : Rat) * (1 / 2 ^ 192) = n / 2 ^ 192 := by ring
   rw [e] at h2
   rw [← envBound_eq]

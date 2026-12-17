@@ -80,6 +80,7 @@ ZkMode.Rec.keys_eq
 ZkMode.Rec.keyPlace_eq
 ZkMode.zeroKnowledge_holds
 ZkMode.zkReal_close_ideal
+ZkMode.attempt_calls
 ZkMode.ideal_close_sim
 ZkMode.attempt_close
 ZkMode.joint_close
