@@ -29,6 +29,11 @@ def bitE (x : E) (k : Nat) : Bool :=
 /-- `Φ(x)`, `phi k` the image of bit `k` (`terms.rs::apply`). -/
 def applyPhi (phi : Nat → E) (x : E) : E := ∑ k ∈ range 192, if bitE x k then phi k else 0
 
+/-- **A ring term's sums of words** (`terms.rs::ring_sums`): over the window's cells `c` with bit `k`
+of `b[c]` set, cell `first + c`'s lane `u`, as a sum in `K` (the lanes' `xor`). -/
+def ringSum (word : Nat → K) (first lanes : Nat) (b : List E) (k u : Nat) : K :=
+  ∑ c ∈ range b.length, if bitE (b.getD c 0) k then word ((first + c) * lanes + u) else 0
+
 /-- One term of a weight (`terms.rs::Term`). -/
 inductive Term where
   | window (offset : Nat) (point : List E) (scale : E)
