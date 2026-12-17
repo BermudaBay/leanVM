@@ -119,8 +119,8 @@ fn eq_on_mask(z: &[E], at: u64) -> Vec<E> {
 
 /// The two OOD answers' weights on the mask words at `at` of a commitment of `2^n` words with root `root`: the first
 /// rows of Lemma E's matrix.
-pub fn ood_mask_weights(n: usize, root: &Digest, at: u64) -> Vec<Vec<E>> {
-    ood_points(n as u8, root).iter().map(|z| eq_on_mask(z, at)).collect()
+pub fn ood_mask_weights(n: usize, root: &Digest, at: u64) -> [Vec<E>; 2] {
+    ood_points(n as u8, root).map(|z| eq_on_mask(&z, at))
 }
 
 /// The claim value's weights on the mask words: `scale eq(p, j)`, `p` the mask claim's point and `scale` its batching
@@ -130,10 +130,10 @@ pub fn claim_mask_weights(scale: E, p: &[E]) -> Vec<E> {
 }
 
 /// Lemma E's check, public, on both commitments: the stack's three revealed values (its two OOD answers and `T`, whose
-/// weight on the masks is `claim`) and the key commitment's two OOD answers must have full `K`-rank on the masks. The
-/// verifier rejects a proof that fails it; the prover proves again.
-pub fn masks_hide(stack_ood: &[Vec<E>], claim: Vec<E>, key_ood: &[Vec<E>]) -> bool {
-    masks_full_rank(&[stack_ood[0].clone(), stack_ood[1].clone(), claim]) && masks_full_rank(key_ood)
+/// weight on the masks is the claim's, `stack = [ood0, ood1, claim]`) and the key commitment's two OOD answers must
+/// have full `K`-rank on the masks. The verifier rejects a proof that fails it; the prover proves again.
+pub fn masks_hide(stack: &[Vec<E>], key_ood: &[Vec<E>]) -> bool {
+    masks_full_rank(stack) && masks_full_rank(key_ood)
 }
 
 #[cfg(test)]

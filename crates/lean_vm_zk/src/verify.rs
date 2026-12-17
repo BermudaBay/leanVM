@@ -262,10 +262,14 @@ pub fn verify_execution_zk(
     let mask_point = hooks::mask_point(&opening.mask_point);
     #[cfg(not(feature = "zk-test-hooks"))]
     let mask_point = &opening.mask_point;
+    let [ood0, ood1] = ood_mask_weights(zk_log, &front.stack.root, mask_at);
     require(
         masks_hide(
-            &ood_mask_weights(zk_log, &front.stack.root, mask_at),
-            claim_mask_weights(opening.scales[opening.scales.len() - 1], mask_point),
+            &[
+                ood0,
+                ood1,
+                claim_mask_weights(opening.scales[opening.scales.len() - 1], mask_point),
+            ],
             &ood_mask_weights(key_log, &front.keys.root, key_mask_at),
         ),
         VerifierError::ZkHiding,

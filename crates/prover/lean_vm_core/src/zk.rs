@@ -282,7 +282,8 @@ fn attempt(
     ps.add_scalar(from_scalar(target));
     // The verifier's Lemma E check, whole, once the claim weight is known.
     let mask_point: Vec<E> = mask_point.iter().map(to_scalar).collect();
-    if !masks_hide(&stack_ood, claim_mask_weights(to_scalar(&last), &mask_point), &key_ood) {
+    let [ood0, ood1] = stack_ood;
+    if !masks_hide(&[ood0, ood1, claim_mask_weights(to_scalar(&last), &mask_point)], &key_ood) {
         return Err(None);
     }
     let stack_binding = binding(&mut ps);
