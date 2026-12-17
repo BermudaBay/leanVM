@@ -53,13 +53,27 @@ inductive VerifierError where
 | ZkShape : VerifierError
 | ZkHiding : VerifierError
 
-/-- [verifier::zk::record::Sym]
-    Source: 'crates/verifier/src/zk/record.rs', lines 25:0-28:1
+/-- [verifier::zk::outer::KeyShape]
+    Source: 'crates/verifier/src/zk/outer.rs', lines 21:0-25:1
     Visibility: public -/
+structure zk.outer.KeyShape where
+  hidden : Std.Usize
+  aux : Std.Usize
+  rows : Std.Usize
+
+/-- [verifier::zk::record::Keys]
+    Source: 'crates/verifier/src/zk/record.rs', lines 59:0-62:1
+    Visibility: public -/
+structure zk.record.Keys where
+  hidden : alloc.vec.Vec field.E
+  aux : alloc.vec.Vec field.E
+
+/-- [verifier::zk::record::Aux]
+    Source: 'crates/verifier/src/zk/record.rs', lines 52:0-55:1 -/
 @[discriminant isize]
-inductive zk.record.Sym where
-| Const : field.E → zk.record.Sym
-| Node : Std.U32 → zk.record.Sym
+inductive zk.record.Aux where
+| Product : zk.record.Aux
+| Inverse : zk.record.Aux
 
 /-- [verifier::zk::record::Var]
     Source: 'crates/verifier/src/zk/record.rs', lines 33:0-36:1
@@ -80,19 +94,13 @@ inductive zk.record.Node where
   Option (Std.U32 × field.E) →
   zk.record.Node
 
-/-- [verifier::zk::record::Aux]
-    Source: 'crates/verifier/src/zk/record.rs', lines 52:0-55:1 -/
-@[discriminant isize]
-inductive zk.record.Aux where
-| Product : zk.record.Aux
-| Inverse : zk.record.Aux
-
-/-- [verifier::zk::record::Keys]
-    Source: 'crates/verifier/src/zk/record.rs', lines 59:0-62:1
+/-- [verifier::zk::record::Sym]
+    Source: 'crates/verifier/src/zk/record.rs', lines 25:0-28:1
     Visibility: public -/
-structure zk.record.Keys where
-  hidden : alloc.vec.Vec field.E
-  aux : alloc.vec.Vec field.E
+@[discriminant isize]
+inductive zk.record.Sym where
+| Const : field.E → zk.record.Sym
+| Node : Std.U32 → zk.record.Sym
 
 /-- [verifier::zk::record::Recorder]
     Source: 'crates/verifier/src/zk/record.rs', lines 75:0-88:1
@@ -105,5 +113,20 @@ structure zk.record.Recorder where
   dry : Bool
   keys : Option zk.record.Keys
   values : alloc.vec.Vec field.E
+
+/-- [verifier::zk::spartan::RowClaim]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 18:0-22:1
+    Visibility: public -/
+structure zk.spartan.RowClaim where
+  point : alloc.vec.Vec field.E
+  gamma : field.E
+  value : field.E
+
+/-- [verifier::zk::spartan::MaskClaim]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 26:0-29:1
+    Visibility: public -/
+structure zk.spartan.MaskClaim where
+  weight : alloc.vec.Vec field.E
+  value : field.E
 
 end verifier

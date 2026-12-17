@@ -38,7 +38,8 @@ extract() {
 }
 R=verifier::zk::record
 extract crates/verifier verifier Verifier \
-  --start-from "$R" --opaque verifier::field \
+  --start-from "$R" --start-from verifier::zk::spartan --start-from verifier::zk::outer \
+  --opaque verifier::field --opaque verifier::transcript --opaque verifier::multilinear \
   --exclude "$R::RECORDER" --exclude "$R::with" --exclude "$R::record" --exclude "$R::hidden" \
   --exclude "$R::require_eq" --exclude "$R::require_nonzero" \
   --exclude "{impl core::fmt::Debug for _}" --exclude "{impl core::default::Default for _}" \
