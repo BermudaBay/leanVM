@@ -96,6 +96,49 @@ theorem read_aux_refines (m : Nat) : ∀ (tr tr' : transcript.Transcript) (r r' 
 
 /-! ## `verify` -/
 
+/-! ## `read_aux` leaves the affine forms alone -/
+
+theorem zeroVar_setSent (c : E) (n : Rec.Node) : zeroVar (setSent c n) = zeroVar n := by
+  cases n <;> rfl
+
+theorem skel_zeroVar (n : Rec.Node) : (zeroVar n).skel = n.skel := by
+  cases n <;> rfl
+
+theorem readAux_zeroVar (aux : List (Nat × Rec.AuxKind)) :
+    ∀ j m sent nodes, (readAux aux j m sent nodes).map zeroVar = nodes.map zeroVar
+  | _, 0, _, _ => rfl
+  | j, m + 1, sent, nodes => by
+    rw [readAux, readAux_zeroVar]
+    apply List.ext_getElem?; intro i
+    simp only [List.getElem?_map, List.getElem?_modify]
+    rcases nodes[i]? with _ | n
+    · rfl
+    · simp only [Option.map_eq_map, Option.map_some, Option.some.injEq]
+      split_ifs
+      exacts [zeroVar_setSent _ _, rfl]
+
+/-- **Nodes alike but for their sent values have one affine form**: the constant is read without
+them (`zeroVar`), the key weights never read a constant (`Rec.pull_keys`). -/
+theorem affOf_congr {nodes nodes' : List Rec.Node} (h : nodes.map zeroVar = nodes'.map zeroVar)
+    (H p : Nat) : affOf nodes H p = affOf nodes' H p := by
+  have hl : nodes.length = nodes'.length := by simpa using congrArg List.length h
+  have hs : nodes.map Rec.Node.skel = nodes'.map Rec.Node.skel := by
+    have e : ∀ l : List Rec.Node, l.map Rec.Node.skel = (l.map zeroVar).map Rec.Node.skel := by
+      intro l; simp [Function.comp_def, skel_zeroVar]
+    rw [e, h, ← e]
+  have ek : ∀ (l : List Rec.Node) j, (Rec.pull l l.length (unit j)).2.1 =
+      (Rec.spull (l.map Rec.Node.skel) l.length (Pi.single j 1, 0)).2 :=
+    fun l j ↦ congrArg Prod.snd (Rec.pull_keys l _ _ _ _)
+  funext x
+  cases x with
+  | const v => rfl
+  | node j => simp only [affOf]; rw [ek, ek, hs, hl, h]
+
+/-- **`read_aux` keeps every side's affine form.** -/
+theorem affOf_readAux (aux : List (Nat × Rec.AuxKind)) (j m : Nat) (sent : List E)
+    (nodes : List Rec.Node) (H p : Nat) : affOf (readAux aux j m sent nodes) H p = affOf nodes H p :=
+  affOf_congr (readAux_zeroVar aux j m sent nodes) H p
+
 theorem keyShape_eq_ok {a b : zk.outer.KeyShape} {c : Bool}
     (h : zk.outer.KeyShape.Insts.CoreCmpPartialEqKeyShape.eq a b = .ok c) : c = true → a = b := by
   unfold zk.outer.KeyShape.Insts.CoreCmpPartialEqKeyShape.eq at h
@@ -115,7 +158,7 @@ theorem outer_verify_refines {tr tr' : transcript.Transcript} {r r' : zk.record.
     {sh : zk.outer.KeyShape} {out : Array (alloc.vec.Vec field.E × field.E) 2#usize}
     (h : zk.outer.verify tr r sh = .ok (.Ok out, tr', r')) (R : Run) (hrows : R.rows = r.rows.val.length)
     (hpad : R.padded = sh.hidden.val + sh.aux.val) (hrounds : R.rounds = Rec.logRows (R.rows + 2))
-    (hrec : ∀ x k, R.record x k = affOf (lift r').nodes sh.hidden.val R.padded (sideAt (rowOf r' x) k))
+    (hrec : ∀ x k, R.record x k = affOf (lift r).nodes sh.hidden.val R.padded (sideAt (rowOf r x) k))
     (htau : ∀ i, R.tau i = tr.coins i) (halpha : R.alpha = tr.coins R.rounds)
     (hpoint : ∀ i, R.point i = tr.coins (i + 1 + R.rounds))
     (hgamma : R.gamma = tr.coins (R.rounds + 1 + R.rounds)) (o : OuterView R.rounds)
@@ -199,7 +242,8 @@ theorem outer_verify_refines {tr tr' : transcript.Transcript} {r r' : zk.record.
   · rw [htr, hlr]; simp [List.drop_drop]
   · intro s hs
     obtain ⟨hpe, hpv⟩ := row_claim_refines hp hsh' R hs hrows hpad hrounds (by rw [hrp, ← hpt])
-      (by rw [hrg, hgamma, hlr]) hrec o hval
+      (by rw [hrg, hgamma, hlr])
+      (fun x k ↦ by rw [hrec, hnodes, affOf_readAux]; rfl) o hval
     refine ⟨_, _, rfl, hpe, hpv, hmentry, ?_⟩
     refine hme.trans ?_
     exact verify_maskValue hv hl R o hlr.symm htau (by rw [halpha, hlr]) (by intro i; rw [hpoint, hlr])
