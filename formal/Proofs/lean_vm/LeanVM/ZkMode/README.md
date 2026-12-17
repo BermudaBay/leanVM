@@ -108,8 +108,17 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   record's as affine forms, `affOf` by `Rec.pull`, which is linear, `pull_add`/`pull_smul`), and
   `verify`'s mask placement `Run.maskEntry` (`mask_weights_refines`). Hypotheses there: the key
   nodes carry their variable's sent value and are in range (`SentBy`, to follow from the walk), and
-  the `Run`'s `rounds = log_rows(rows + 2)`. Not proved yet: `read_aux` (`set_aux_sent`) and
-  `outer::verify` composed from these.
+  the `Run`'s `rounds = log_rows(rows + 2)`. `Extracted/Verify.lean` proves `read_aux` sets each
+  auxiliary value's node to the next sent value (`set_aux_sent_refines`, `read_aux_refines`,
+  `readAux`) and composes `outer::verify` (`outer_verify_refines`): the shape checked, Lemma S's
+  `α, e₁, e₂` conditions, the row claim `Run.rowEntry`/`Run.rowValue` and the mask claim
+  `Run.maskEntry`/`Run.maskValue` on the transcript's challenges and the scalars after the auxiliary
+  values. `SentBy` on the read record stays a hypothesis (the whole walk).
+* `lean_vm_zk::masks_full_rank` (Lemma E's check, refactored into while loops and an explicit swap)
+  is extracted (`Extracted/Zk`, the verifier crate opaque: `K`'s arithmetic and `E::limb` the
+  statement's), and `Extracted/Masks.lean` proves it returns `true` exactly when
+  `(maskMatrix m c 0).rank = 3r` on `r` weights of length `m` (`masks_full_rank_refines`): the
+  elimination keeps `rank M = rank + rank(rows rank..)`, those rows zero before the column.
   `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
   values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden

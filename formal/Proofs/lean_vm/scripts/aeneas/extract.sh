@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The zk Rust extracted by Charon and Aeneas (`LeanVM/ZkMode/Extracted`): runs both on the Rust at REV
+# The zk Rust extracted by Charon and Aeneas (`LeanVM/ZkMode/Extracted`): the verifier's `zk` module and
+# `lean_vm_zk::masks_full_rank`. Runs both on the Rust at REV
 # (a scratch worktree) and writes the generated `Types.lean` and `Funs.lean` of each crate; `--check`
 # fails when they differ from the checked-in ones. The externals (`*External.lean`) are written by hand:
 # the field `E` is opaque (its arithmetic is the statement's, `Spec/Field.lean`).
@@ -48,4 +49,6 @@ extract crates/verifier verifier Verifier \
   --exclude "{impl core::ops::arith::Add<_> for $R::Sym}" --exclude "{impl core::ops::arith::Mul<_> for $R::Sym}" \
   --exclude "{impl core::ops::arith::AddAssign<_> for $R::Sym}" \
   --exclude "{impl core::ops::arith::MulAssign<_> for $R::Sym}"
+extract crates/lean_vm_zk lean_vm_zk Zk --start-from lean_vm_zk::masks_full_rank \
+  --opaque verifier --opaque lean_pcs_verifier
 exit $status
