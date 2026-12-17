@@ -414,38 +414,82 @@ theorem attempt_ideal (h : Nat) (W : SimWorld) (hs : List (Option IdealEntry)) (
 
 /-! ## The simulator -/
 
+/-- **The key's end**, from its commitment's root and levels `k` and OOD answers `oK`: `δ`, then both
+openings simulated on their claims, the stack's value `T` and the key's the verifier's. -/
+noncomputable def keyTail (lvS : Array (Array Digest256)) (cS : Commitment) (ptsS : List E × List E)
+    (w : Walk) (sent : Fin w.padded → E) (oc : OuterCh w.rounds) (o : OuterView w.rounds) (T : E)
+    (k : Digest256 × Array (Array Digest256) × (List E × List E)) (oK : Fin 2 → E) :
+    StateT SimWorld Coins (Nat ⊕ FsView) := do
+  let n := p.stackShape.n
+  let shK : LeanPcs.Shape := ⟨(w.run n p.stackMaskAt ptsS oc ([], []) 0).keyVars, p.keyRate⟩
+  let cK : Commitment := ⟨k.1, (oK 0, oK 1)⟩
+  let fin ← sim (p.final cS w sent oc o cK)
+  let r := w.run n p.stackMaskAt ptsS oc k.2.2 fin.1
+  let pS ← simProve lvS p.stackShape cS ⟨.weighted (toWeight n w.stackWeight) w.binding, T⟩
+  let askK : Ask shK.n := .weighted (toWeight r.keyVars r.keyWeight) fin.2
+  let pK ← simProve k.2.1 shK cK ⟨askK, r.keyClaimOf sent o⟩
+  pure (.inr ⟨cS, w, T, pS, sent, o, cK, pK⟩)
+
+/-- **The key's part from the outer proof `o`**: the simulator's key commitment, its points
+checked, its OOD answers uniform, then `keyTail`. -/
+noncomputable def keyK (lvS : Array (Array Digest256)) (cS : Commitment) (ptsS : List E × List E)
+    (w : Walk) (sent : Fin w.padded → E) (oc : OuterCh w.rounds) (T : E) (o : OuterView w.rounds) :
+    StateT SimWorld Coins (Nat ⊕ FsView) := do
+  let n := p.stackShape.n
+  let shK : LeanPcs.Shape := ⟨(w.run n p.stackMaskAt ptsS oc ([], []) 0).keyVars, p.keyRate⟩
+  if shK.Valid then do
+    let k ← simCommit shK
+    if KeyGood (w.run n p.stackMaskAt ptsS oc k.2.2 0) then do
+      let oK ← StateT.lift (uniformFn LeanPcs.uniformElement 2)
+      keyTail p lvS cS ptsS w sent oc o T k oK
+    else pure (.inl 2)
+  else pure (.inl 2)
+
+/-- The simulated outer proof: a uniform triple of sides and Libra messages. -/
+def uniformOuter (l : Nat) : Coins (OuterView l) := do
+  let t ← uniformTriple
+  let m ← libraMask l
+  pure (m, t)
+
+/-- **The simulator's key part**: the outer proof uniform, then `keyK`. -/
+noncomputable def simKey (lvS : Array (Array Digest256)) (cS : Commitment) (ptsS : List E × List E)
+    (w : Walk) (sent : Fin w.padded → E) (oc : OuterCh w.rounds) (T : E) :
+    StateT SimWorld Coins (Nat ⊕ FsView) := do
+  let o ← StateT.lift (uniformOuter w.rounds)
+  keyK p lvS cS ptsS w sent oc T o
+
+/-- A walk, padded scalars and outer challenges that passed the stack's and the outer proof's
+predicates. -/
+def Pre (n maskAt : Nat) (ptsS : List E × List E) : Type :=
+  {x : (w : Walk) × (Fin w.padded → E) × OuterCh w.rounds // StackGood (x.1.run n maskAt ptsS x.2.2 ([], []) 0)}
+
+/-- **The walk's public part**: its challenges on the stack's commitment, the padded scalars
+uniform, the outer challenges, the predicates checked. -/
+noncomputable def walkPre (cS : Commitment) (ptsS : List E × List E) :
+    StateT SimWorld Coins (Option (Pre p.stackShape.n p.stackMaskAt ptsS)) := do
+  let w ← sim (p.walk cS)
+  let sent ← StateT.lift (uniformFn LeanPcs.uniformElement w.padded)
+  let oc ← sim (p.outer cS w sent)
+  if h : StackGood (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0) then pure (some ⟨⟨w, sent, oc⟩, h⟩)
+  else pure none
+
+/-- **The simulator's walk part**: `walkPre`, then `T` uniform and `simKey`. -/
+noncomputable def simWalk (lvS : Array (Array Digest256)) (cS : Commitment) (ptsS : List E × List E) :
+    StateT SimWorld Coins (Nat ⊕ FsView) := do
+  let x ← walkPre p cS ptsS
+  x.elim (pure (.inl 1)) fun γ ↦ do
+    let T ← StateT.lift LeanPcs.uniformElement
+    simKey p lvS cS ptsS γ.1.1 γ.1.2.1 γ.1.2.2 T
+
 /-- **The simulator's proof**, from the public side alone: the simulator's commitments, every
 value the witness would fix uniform (the OOD answers, `T`, the padded scalars, the outer proof),
 the key claim's value the verifier's, the openings simulated on the claims. -/
 noncomputable def simAttempt : StateT SimWorld Coins (Nat ⊕ FsView) := do
-  let n := p.stackShape.n
   if p.stackShape.Valid then do
     let c ← simCommit p.stackShape
-    if OodGood n p.stackMaskAt c.2.2 then do
+    if OodGood p.stackShape.n p.stackMaskAt c.2.2 then do
       let oS ← StateT.lift (uniformFn LeanPcs.uniformElement 2)
-      let cS : Commitment := ⟨c.1, (oS 0, oS 1)⟩
-      let w ← sim (p.walk cS)
-      let sent ← StateT.lift (uniformFn LeanPcs.uniformElement w.padded)
-      let oc ← sim (p.outer cS w sent)
-      let r₀ := w.run n p.stackMaskAt c.2.2 oc ([], []) 0
-      if StackGood r₀ then do
-        let T ← StateT.lift LeanPcs.uniformElement
-        let o ← StateT.lift (do let t ← uniformTriple; let m ← libraMask w.rounds; pure (m, t))
-        let shK : LeanPcs.Shape := ⟨r₀.keyVars, p.keyRate⟩
-        if shK.Valid then do
-          let k ← simCommit shK
-          if KeyGood (w.run n p.stackMaskAt c.2.2 oc k.2.2 0) then do
-            let oK ← StateT.lift (uniformFn LeanPcs.uniformElement 2)
-            let cK : Commitment := ⟨k.1, (oK 0, oK 1)⟩
-            let fin ← sim (p.final cS w sent oc o cK)
-            let r := w.run n p.stackMaskAt c.2.2 oc k.2.2 fin.1
-            let pS ← simProve c.2.1 p.stackShape cS ⟨.weighted (toWeight n w.stackWeight) w.binding, T⟩
-            let askK : Ask shK.n := .weighted (toWeight r.keyVars r.keyWeight) fin.2
-            let pK ← simProve k.2.1 shK cK ⟨askK, r.keyClaimOf sent o⟩
-            pure (.inr ⟨cS, w, T, pS, sent, o, cK, pK⟩)
-          else pure (.inl 2)
-        else pure (.inl 2)
-      else pure (.inl 1)
+      simWalk p c.2.1 ⟨c.1, (oS 0, oS 1)⟩ c.2.2
     else pure (.inl 1)
   else pure (.inl 1)
 
