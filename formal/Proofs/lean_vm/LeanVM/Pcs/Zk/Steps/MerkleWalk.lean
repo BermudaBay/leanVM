@@ -306,19 +306,19 @@ theorem openingBytes_congr (height : ℕ) (levels : Array (Array Digest256)) (wo
 
 /-- **The opened leaves programmed**: the logged run programs `H` at the opened rows of a tree of
 the real run with their leaf digests, and the caches stay related. -/
-theorem Coupled.programLeaves (tree : Tree) (row : ℕ) (cs : List (Tree × ℕ))
+theorem Coupled.programLeaves {e : List Bytes} (tree : Tree) (row : ℕ) (cs : List (Tree × ℕ))
     (hmem : (tree, row) ∈ cs) : ∀ xs : List ℕ, (∀ x ∈ xs, x < 2 ^ tree.height) →
-    Coupled [] (pure ())
+    Coupled e (pure ())
       ((xs.zip (xs.map tree.word)).forM fun p ↦
         lazyOps.program (p.2.flatMap K.toBytes) ((tree.levels.getD 0 #[]).getD p.1 default))
-      (fun c s ↦ CacheRel [] c s ∧ TreesOK c s.2 cs)
-      fun _ _ c s ↦ CacheRel [] c s ∧ TreesOK c s.2 cs
+      (fun c s ↦ CacheRel e c s ∧ TreesOK c s.2 cs)
+      fun _ _ c s ↦ CacheRel e c s ∧ TreesOK c s.2 cs
   | [], _ => by
     simp only [List.map_nil, List.zip_nil_right]
     exact Coupled.pure_pure fun c s h ↦ h
   | x :: xs, hx => by
     simp only [List.map_cons, List.zip_cons_cons]
-    refine Coupled.bind_right (mid := fun _ c s ↦ CacheRel [] c s ∧ TreesOK c s.2 cs)
+    refine Coupled.bind_right (mid := fun _ c s ↦ CacheRel e c s ∧ TreesOK c s.2 cs)
       (Coupled.right_step (runL_program _ _) fun c s h ↦ Or.inr ?_)
       (fun _ ↦ Coupled.programLeaves tree row cs hmem xs fun y hy ↦
         hx y (List.mem_cons_of_mem _ hy))
@@ -332,13 +332,13 @@ theorem Coupled.programLeaves (tree : Tree) (row : ℕ) (cs : List (Tree × ℕ)
 
 section Walk
 
-variable {A B : Type} (fuel : ℕ) (fallback : History → ℕ × List ℕ)
+variable {A B : Type} (fuel : ℕ) (fallback : History → ℕ × List ℕ) {e : List Bytes}
 
 /-- Beside a real run that has ended, a script whose moves count no more. -/
 theorem Coupled.stopped (c : Rpm.Free (Move Word) Move.Answer B) (d : LazyDriver A)
     (h : d.stopped = true) (rest : Option Bytes)
     (pre : RomCache → RomCache × List LazyEvent → Prop) :
-    Coupled [] (pure rest) ((c.interp (driveLazy lazyOps fuel fallback)).run d) pre
+    Coupled e (pure rest) ((c.interp (driveLazy lazyOps fuel fallback)).run d) pre
       fun rest' r c s ↦ pre c s ∧ rest' = rest ∧ r.2.proof = d.proof := by
   obtain ⟨a, heard, ha⟩ := interp_driveLazy_stopped fuel fallback c d h
   rw [ha]
@@ -348,11 +348,11 @@ theorem Coupled.stopped (c : Rpm.Free (Move Word) Move.Answer B) (d : LazyDriver
 theorem Coupled.walk_ended (S : Script B) (P : PcsProgram A)
     (hP : (∃ a, P = .ret a) ∨ P = .fail) (sp : Sponge) (cs : List (Tree × ℕ))
     (front back : Bytes) (heard : History) :
-    Coupled [] (runFromWithHash lazyOps.hash lazyOps.perm fuel P (some S) sp cs)
+    Coupled e (runFromWithHash lazyOps.hash lazyOps.perm fuel P (some S) sp cs)
       (((S.moves id (cs.map (·.1.word))).interp (driveLazy lazyOps fuel fallback)).run
         ⟨P, sp, eraseTrees cs, front, back, heard, false, false, false⟩)
-      (fun c s ↦ CacheRel [] c s ∧ TreesOK c s.2 cs)
-      fun rest r c s ↦ CacheRel [] c s ∧
+      (fun c s ↦ CacheRel e c s ∧ TreesOK c s.2 cs)
+      fun rest r c s ↦ CacheRel e c s ∧
         r.2.proof = rest.map fun bytes ↦ front ++ bytes ++ back := by
   obtain ⟨a, d', hrun, hproof⟩ := interp_driveLazy_done fuel fallback
     (S.moves id (cs.map (·.1.word)))
@@ -374,11 +374,11 @@ stay related; or the log turns bad. -/
 theorem Coupled.walk (S : Script B) :
     ∀ (P : PcsProgram A) (sp : Sponge) (cs : List (Tree × ℕ)) (front back : Bytes)
       (heard : History), WeakFollows S P (cs.map fun t ↦ (t.1.height, t.1.word)) →
-      Coupled [] (runFromWithHash lazyOps.hash lazyOps.perm fuel P (some S) sp cs)
+      Coupled e (runFromWithHash lazyOps.hash lazyOps.perm fuel P (some S) sp cs)
         (((S.moves id (cs.map (·.1.word))).interp (driveLazy lazyOps fuel fallback)).run
           ⟨P, sp, eraseTrees cs, front, back, heard, false, false, false⟩)
-        (fun c s ↦ CacheRel [] c s ∧ TreesOK c s.2 cs)
-        fun rest r c s ↦ CacheRel [] c s ∧
+        (fun c s ↦ CacheRel e c s ∧ TreesOK c s.2 cs)
+        fun rest r c s ↦ CacheRel e c s ∧
           r.2.proof = rest.map fun bytes ↦ front ++ bytes ++ back := by
   induction S with
   | ret a =>
@@ -466,20 +466,20 @@ theorem Coupled.walk (S : Script B) :
       simp only [WeakFollows] at hF
       simp only [runFromWithHash, Script.wordOf, Script.afterCommit, Script.moves,
         Rpm.Free.interp, StateT.run_bind, driveLazy_commit, bind_assoc, pure_bind, id_eq]
-      refine Coupled.bind_right (e₁ := [])
-        (mid := fun _ c s ↦ CacheRel [] c s ∧
-          (∀ d ∈ leafContents height word, Pending [] s.2 d ∧ c (.inl d) = none) ∧
+      refine Coupled.bind_right (e₁ := e)
+        (mid := fun _ c s ↦ CacheRel e c s ∧
+          (∀ d ∈ leafContents height word, Pending e s.2 d ∧ c (.inl d) = none) ∧
           (leafContents height word).Nodup ∧ TreesOK c s.2 cs ∧
           LazyEvent.planted (leafContents height word) ∈ s.2)
         (Coupled.right_step (runL_note _) fun c s h ↦ ?_) (fun _ ↦ ?_)
         fun _ ↦ badKeeps (List.Sublist.refl _) _
       · rcases h.1.plant_pre (L := leafContents height word) with hb | ⟨hg, hp, hnd⟩
         · exact Or.inl hb.note
-        · exact Or.inr ⟨hg.note, fun d hd ↦ ⟨(pending_note _ _ _).mpr (hp d hd).1, (hp d hd).2⟩,
+        · exact Or.inr ⟨hg.note, fun d hd ↦ ⟨(pending_note _ _ _ _).mpr (hp d hd).1, (hp d hd).2⟩,
             hnd, h.2.mono c c _ _ le_rfl (List.prefix_append _ _), by simp⟩
       · refine Coupled.bind' (mid := fun tree levels c s ↦ tree = ⟨height, word, levels⟩ ∧
-            CacheRel [] c s ∧ TreesOK c s.2 (cs ++ [(tree, row)]))
-          (((Coupled.plantTree [] height word).frame (isZ_buildTree _ _)
+            CacheRel e c s ∧ TreesOK c s.2 (cs ++ [(tree, row)]))
+          (((Coupled.plantTree e height word).frame (isZ_buildTree _ _)
             (I := fun c l ↦ TreesOK c l cs ∧ LazyEvent.planted (leafContents height word) ∈ l)
             (fun c c' l l' hc hl h ↦ ⟨h.1.mono c c' l l' hc hl, hl.subset h.2⟩)).mono
             (fun c s h ↦ ⟨⟨h.1, h.2.1, h.2.2.1⟩, h.2.2.2⟩) ?_) fun tree levels ↦ ?_
@@ -542,7 +542,7 @@ theorem Coupled.walk (S : Script B) :
             ps.map fun x ↦ tree.word (x % 2 ^ tree.height) := by
           rw [List.map_map]
           rfl
-        refine Coupled.bind_right (e₁ := []) (Coupled.programLeaves tree row cs
+        refine Coupled.bind_right (e₁ := e) (Coupled.programLeaves tree row cs
           (List.mem_of_getElem? hc) (ps.map (· % 2 ^ tree.height)) fun x hx ↦ ?_) (fun _ ↦ ?_)
           fun _ ↦ badKeeps (List.Sublist.refl _) _
         · obtain ⟨q, -, rfl⟩ := List.mem_map.mp hx
