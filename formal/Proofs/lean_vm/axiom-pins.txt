@@ -66,10 +66,11 @@ ZkMode.key_reveals_uniform
 ZkMode.claimWeight_on_mask
 ZkMode.maskPlace_past
 ZkMode.keyPlace_past
-ZkMode.libra_uniform
+ZkMode.rounds_lazy
 ZkMode.sides_c
 ZkMode.sides_close
-ZkMode.outer_close
+ZkMode.outerFs_close
+ZkMode.pre_close
 ZkMode.sumcheck_complete
 ZkMode.Secret.keyClaimComplete
 ZkMode.Rec.run_shape

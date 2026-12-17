@@ -1,9 +1,9 @@
 module
 
-public import LeanVM.ZkMode.Ideal
+public import LeanVM.ZkMode.Adaptive
 
 /-!
-# The zk proof's hybrids, per attempt
+# The zk proof's hybrids, per attempt and per message
 
 From `attemptI` (the ideal world's attempt) to `simAttempt`, on the simulator's state (`CloseS`):
 
@@ -11,8 +11,9 @@ From `attemptI` (the ideal world's attempt) to `simAttempt`, on the simulator's 
 | --- | --- | --- |
 | A: the claims' values revealed, the key claim's the verifier's (`keyI_close_A`) | completeness | `0` |
 | B: the key's OOD answers uniform (`keyIA_close_B`) | E, rank 6 | `0` |
-| S: the outer proof uniform (`keyIB_close_C`) | S | `1/2^192` |
-| P: the padded scalars uniform (`walkB_close_T`) | P | `0` |
+| P: the auxiliary scalars uniform (`pre_close`, `shiftFn_close`) | P | `0` |
+| S per message: the mask's sum, each round (`rounds_lazy`, `rounds_adaptive`), the sides (`tail_close`), in `outerFs_close` | S | `1/2^192` |
+| P per message: each hidden scalar read (`padded_adaptive`, in `pre_close`) | P | `0` |
 | the stack's OOD answers, then `T` (`attemptD_close_sim`, `joint_close`) | E, ranks 6 and 9 | `0` |
 
 `attempt_close` composes them; `zeroKnowledge_holds` adds Lemma Z in the environment
@@ -26,79 +27,6 @@ namespace ZkMode
 open Rpm LeanVM LeanVM.Parameters LeanVM.Semantics LeanVM.Protocol LeanVM.Protocol.Verifier
 open LeanPcs LeanPcs.Zk Classical
 
-/-! ## Close computations on the simulator's state -/
-
-/-- Within `ε` from every state. -/
-def CloseS {α : Type} (X Y : StateT SimWorld Coins α) (ε : Rat) : Prop := ∀ W, Close (X.run W) (Y.run W) ε
-
-namespace CloseS
-
-variable {α β γ : Type}
-
-theorem of_eq {X Y : StateT SimWorld Coins α} (h : X = Y) : CloseS X Y 0 := fun _ ↦ h ▸ Close.refl _
-
-theorem trans {X Y Z : StateT SimWorld Coins α} {ε δ : Rat} (h₁ : CloseS X Y ε) (h₂ : CloseS Y Z δ) :
-    CloseS X Z (ε + δ) := fun W ↦ (h₁ W).trans (h₂ W)
-
-theorem mono {X Y : StateT SimWorld Coins α} {ε δ : Rat} (h : CloseS X Y ε) (hεδ : ε ≤ δ) : CloseS X Y δ :=
-  fun W ↦ (h W).mono hεδ
-
-theorem bind_right (X : StateT SimWorld Coins α) {f g : α → StateT SimWorld Coins β} {ε : Rat}
-    (h : ∀ a, CloseS (f a) (g a) ε) : CloseS (X >>= f) (X >>= g) ε := fun W ↦ by
-  rw [StateT.run_bind, StateT.run_bind]
-  exact Close.bind_right _ fun r ↦ h r.1 r.2
-
-theorem bind_right_on (X : StateT SimWorld Coins α) {P : α → Prop} (hX : ∀ W, Always (X.run W) fun r ↦ P r.1)
-    {f g : α → StateT SimWorld Coins β} {ε : Rat} (h : ∀ a, P a → CloseS (f a) (g a) ε) :
-    CloseS (X >>= f) (X >>= g) ε := fun W ↦ by
-  rw [StateT.run_bind, StateT.run_bind]
-  exact Close.bind_right_on _ (hX W) fun r hr ↦ h r.1 hr r.2
-
-theorem bind_left {X Y : StateT SimWorld Coins α} {ε : Rat} (h : CloseS X Y ε) (f : α → StateT SimWorld Coins β) :
-    CloseS (X >>= f) (Y >>= f) ε := fun W ↦ by
-  rw [StateT.run_bind, StateT.run_bind]
-  exact (h W).bind_left _
-
-theorem ite (c : Prop) [Decidable c] {X Y X' Y' : StateT SimWorld Coins α} {ε : Rat} (h₁ : c → CloseS X Y ε)
-    (h₂ : ¬c → CloseS X' Y' ε) : CloseS (if c then X else X') (if c then Y else Y') ε := by
-  split_ifs with hc
-  · exact h₁ hc
-  · exact h₂ hc
-
-/-- Coins commute with a computation on the state. -/
-theorem lift_comm (c : Coins α) (X : StateT SimWorld Coins β) (f : α → β → StateT SimWorld Coins γ) :
-    CloseS (StateT.lift c >>= fun a ↦ X >>= fun b ↦ f a b) (X >>= fun b ↦ StateT.lift c >>= fun a ↦ f a b) 0 :=
-  fun W ↦ by
-    simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-    exact Close.bind_comm c (X.run W) fun a r ↦ (f a r.1).run r.2
-
-/-- Coins never read are dropped. -/
-theorem lift_drop (c : Coins α) (X : StateT SimWorld Coins β) : CloseS (StateT.lift c >>= fun _ ↦ X) X 0 :=
-  fun W ↦ Close.of_exp_eq fun t ↦ by
-    simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, Exp_bind, Exp_const]
-
-/-- Close coins, the same continuation. -/
-theorem lift_close {c d : Coins α} {ε : Rat} (h : Close c d ε) (f : α → StateT SimWorld Coins β) :
-    CloseS (StateT.lift c >>= f) (StateT.lift d >>= f) ε := fun W ↦ by
-  simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-  exact h.bind_left _
-
-/-- A map of coins moves into the draw. -/
-theorem lift_map_bind (c : Coins α) (φ : α → β) (F : β → StateT SimWorld Coins γ) :
-    (StateT.lift c >>= fun a ↦ F (φ a)) = StateT.lift (φ <$> c) >>= F := by
-  funext W
-  change (StateT.lift c >>= _).run W = (StateT.lift (φ <$> c) >>= F).run W
-  simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, bind_map_left]
-
-/-- Two draws, the second on the first, as one. -/
-theorem lift_bind_lift {δ : Type} (c : Coins α) (d : Coins β) (φ : α → β → γ) (F : γ → StateT SimWorld Coins δ) :
-    (StateT.lift c >>= fun a ↦ StateT.lift d >>= fun b ↦ F (φ a b)) =
-      StateT.lift (do let a ← c; let b ← d; pure (φ a b)) >>= F := by
-  funext W
-  change (StateT.lift c >>= _).run W = (StateT.lift _ >>= F).run W
-  simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-
-end CloseS
 
 /-! ## The values as revealed values -/
 
@@ -161,38 +89,197 @@ theorem sim_returns {α : Type} {P : α → Prop} :
     rw [StateT.run_bind]
     exact Always.bind (Always.true _) fun r _ ↦ sim_returns (h r.1) r.2
 
-variable (p : Proto) (s : FsSecret)
+theorem sim_ite {α : Type} (c : Prop) [Decidable c] (x y : Rpm.Comp α) :
+    sim (if c then x else y) = if c then sim x else sim y := by
+  split_ifs <;> rfl
+
+theorem sim_dite {α : Type} (c : Prop) [Decidable c] (x : c → Rpm.Comp α) (y : ¬c → Rpm.Comp α) :
+    sim (if h : c then x h else y h) = if h : c then sim (x h) else sim (y h) := by
+  split_ifs <;> rfl
+
+theorem CloseS.trans0 {α : Type} {X Y Z : StateT SimWorld Coins α} {δ : Rat} (h₁ : CloseS X Y 0)
+    (h₂ : CloseS Y Z δ) : CloseS X Z δ := (h₁.trans h₂).mono (by simp)
+
+/-! ## The outer proof -/
+
+/-- **The honest rounds**: the prover's messages are `α g_i` plus the honest rounds at its
+challenges. -/
+theorem realRounds_honest (P : Hist → E × E → Rpm.Comp E) (α : E) :
+    ∀ n A B C τ g h, (realRounds P α n A B C τ g h).Returns fun rr ↦
+      rr.1 = fun i ↦ (α * (g i).1 + (honestRounds n A B C τ rr.2 i).1, α * (g i).2 + (honestRounds n A B C τ rr.2 i).2)
+  | 0, _, _, _, _, _, _ => funext fun i ↦ Fin.elim0 i
+  | n + 1, A, B, C, τ, g, h => by
+    refine Free.returns_bind (P := fun _ ↦ True) (fun ρ _ ↦ Free.returns_bind (fun rest hr ↦ ?_)
+      (realRounds_honest P α n _ _ _ _ _ _)) (Free.returns_true _)
+    funext i
+    refine Fin.cases ?_ (fun j ↦ ?_) i
+    · simp [honestRounds]
+    · simp [honestRounds, hr, Fin.tail]
+
+theorem outerProver_facts {l : Nat} {β : Type} (o : OuterFs l) (rows : Nat) (tab : Dummies → Fin 3 → Nat → E)
+    (shr : (Fin l → E) → Fin 3 → E) (ok : E → (Fin l → E) → Prop)
+    (out : E × (Fin l → E × E) → Dummies → (x : OuterCh l × OuterView l) → ok x.1.2.1 x.1.2.2.1 → β)
+    {R : β → Prop} (hR : ∀ gc g d τ α (rr : (Fin l → E × E) × (Fin l → E)) γ h,
+      rr.1 = (fun i ↦ (α * (g i).1 + (honestRounds l (tab d 0) (tab d 1) (tab d 2) τ rr.2 i).1,
+        α * (g i).2 + (honestRounds l (tab d 0) (tab d 1) (tab d 2) τ rr.2 i).2)) →
+      R (out (gc, g) d ((τ, α, rr.2, γ), ((gc + maskSum τ g, rr.1), sides (shr rr.2 0) (shr rr.2 1) (shr rr.2 2)
+        (eqk (List.ofFn rr.2) rows) (eqk (List.ofFn rr.2) (rows + 1)) d)) h)) :
+    (outerProver o rows tab shr ok out).Returns fun r ↦ ∀ b, r = some b → R b := by
+  unfold outerProver outerAlpha outerRounds outerEnd
+  refine Free.returns_bind (P := fun _ ↦ True) (fun gc _ ↦ Free.returns_bind (P := fun _ ↦ True) (fun g _ ↦
+    Free.returns_bind (P := fun _ ↦ True) (fun d _ ↦ Free.returns_bind (P := fun _ ↦ True) (fun τ _ ↦
+      Free.returns_bind (P := fun _ ↦ True) (fun α _ ↦ ?_) (Free.returns_true _)) (Free.returns_true _))
+      (Free.returns_true _)) (Free.returns_true _)) (Free.returns_true _)
+  split_ifs
+  · intro b hb; cases hb
+  · refine Free.returns_bind (fun rr hrr ↦ ?_) (realRounds_honest _ _ _ _ _ _ _ _ _)
+    split_ifs with h
+    · exact Free.returns_bind (P := fun _ ↦ True) (fun γ _ b hb ↦ by cases hb; exact hR _ _ _ _ _ _ _ _ hrr)
+        (Free.returns_true _)
+    · intro b hb; cases hb
+
+section Outer
+
+variable {l : Nat} {β : Type} (o : OuterFs l) (rows : Nat) (tab : Dummies → Fin 3 → Nat → E)
+  (shr : (Fin l → E) → Fin 3 → E) (ok : E → (Fin l → E) → Prop)
+  (out : (x : OuterCh l × OuterView l) → ok x.1.2.1 x.1.2.2.1 → β)
+
+/-- `α` on the simulator's state, giving up at `0`, then `K`. -/
+noncomputable def alphaS (τ : Fin l → E) (sg : E) (K : E → StateT SimWorld Coins (Option β)) :
+    StateT SimWorld Coins (Option β) :=
+  sim (o.alpha τ sg) >>= fun α ↦ if α = 0 then pure none else K α
+
+theorem alphaS_close (τ : Fin l → E) (sg : E) {K K' : E → StateT SimWorld Coins (Option β)} {ε : Rat}
+    (h0 : 0 ≤ ε) (h : ∀ α, α ≠ 0 → CloseS (K α) (K' α) ε) : CloseS (alphaS o τ sg K) (alphaS o τ sg K') ε :=
+  CloseS.bind_right _ fun α ↦ CloseS.ite _ (fun _ ↦ (CloseS.of_eq rfl).mono h0) (h α)
+
+theorem lift_alphaS {γ : Type} (c : Coins γ) (τ : Fin l → E) (sg : E) (K : γ → E → StateT SimWorld Coins (Option β)) :
+    CloseS (StateT.lift c >>= fun a ↦ alphaS o τ sg (K a)) (alphaS o τ sg fun α ↦ StateT.lift c >>= fun a ↦ K a α) 0 :=
+  ((CloseS.lift_comm _ _ _).trans (CloseS.bind_right (ε := 0) _ fun α ↦ CloseS.lift_ite _ _ _ _)).mono (by norm_num)
+
+/-- The end: `ok` checked, the sides from the dummy rows `d`. -/
+noncomputable def tailS (τ : Fin l → E) (sg α : E) (d : Dummies) (rr : (Fin l → E × E) × (Fin l → E)) :
+    StateT SimWorld Coins (Option β) :=
+  if h : ok α rr.2 then
+    sim (outerEnd o ok out τ sg α rr h (sides (shr rr.2 0) (shr rr.2 1) (shr rr.2 2) (eqk (List.ofFn rr.2) rows)
+      (eqk (List.ofFn rr.2) (rows + 1)) d))
+  else pure none
+
+/-- The end simulated: `ok` checked, the sides uniform. -/
+noncomputable def tailU (τ : Fin l → E) (sg α : E) (rr : (Fin l → E × E) × (Fin l → E)) :
+    StateT SimWorld Coins (Option β) :=
+  if h : ok α rr.2 then StateT.lift uniformTriple >>= fun sd ↦ sim (outerEnd o ok out τ sg α rr h sd)
+  else pure none
+
+/-- **Lemma S at the sides** (`sides_close`), the dummy rows read only there. -/
+theorem tail_close (hok : ∀ α ρ, ok α ρ → eqk (List.ofFn ρ) rows ≠ 0 ∧ eqk (List.ofFn ρ) (rows + 1) ≠ 0 ∧
+      eqk (List.ofFn ρ) rows ≠ eqk (List.ofFn ρ) (rows + 1)) (τ : Fin l → E) (sg α : E)
+    (rr : (Fin l → E × E) × (Fin l → E)) :
+    CloseS (StateT.lift dummies >>= fun d ↦ tailS o rows shr ok out τ sg α d rr) (tailU o ok out τ sg α rr) (1 / 2 ^ 192) := by
+  unfold tailS tailU
+  refine ((CloseS.lift_dite _ _ _ _).trans (δ := 1 / 2 ^ 192) ?_).mono (by norm_num)
+  refine CloseS.dite _ (fun h ↦ ?_) fun _ ↦ (CloseS.of_eq rfl).mono (by norm_num)
+  obtain ⟨h₁, h₂, h₁₂⟩ := hok _ _ h
+  rw [CloseS.lift_map_bind dummies _ (fun sd ↦ sim (outerEnd o ok out τ sg α rr h sd))]
+  exact CloseS.lift_close (sides_close _ _ _ h₁ h₂ h₁₂) _
+
+/-- The rounds and the end, the mask's pairs `g` and the dummy rows `d` the prover's. -/
+noncomputable def roundsS (τ : Fin l → E) (sg α : E) (g : Fin l → E × E) (d : Dummies) :
+    StateT SimWorld Coins (Option β) :=
+  sim (realRounds (o.point τ sg α) α l (tab d 0) (tab d 1) (tab d 2) τ g []) >>= tailS o rows shr ok out τ sg α d
+
+/-- **Lemma S per message**: the prover's outer proof and the simulated one are within `1/2^192`,
+the mask's sum uniform by `g_c`, each round by its fresh pair (`rounds_lazy`, `rounds_adaptive`),
+the sides by the dummy rows (`tail_close`), when `ok` gives the sides' predicates. -/
+theorem outerFs_close (hok : ∀ α ρ, ok α ρ → eqk (List.ofFn ρ) rows ≠ 0 ∧ eqk (List.ofFn ρ) (rows + 1) ≠ 0 ∧
+      eqk (List.ofFn ρ) rows ≠ eqk (List.ofFn ρ) (rows + 1)) :
+    CloseS (sim (outerProver o rows tab shr ok fun _ _ ↦ out)) (sim (outerSim o ok out)) (1 / 2 ^ 192) := by
+  have e0 : sim (outerProver o rows tab shr ok fun _ _ ↦ out) =
+      StateT.lift LeanPcs.uniformElement >>= fun gc ↦ StateT.lift (uniformFn uniformPair l) >>= fun g ↦
+        StateT.lift dummies >>= fun d ↦ sim o.tau >>= fun τ ↦
+          alphaS o τ (gc + maskSum τ g) fun α ↦ roundsS o rows tab shr ok out τ (gc + maskSum τ g) α g d := by
+    simp only [outerProver, outerAlpha, outerRounds, sim_bind, sim_liftCoins, sim_ite, sim_dite, alphaS, roundsS]
+    rfl
+  have e6 : sim (outerSim o ok out) = sim o.tau >>= fun τ ↦ StateT.lift LeanPcs.uniformElement >>= fun sg ↦
+      alphaS o τ sg fun α ↦ runM (fun _ ↦ uniformPair) (roundsM (o.point τ sg α) l []) >>= tailU o ok out τ sg α := by
+    simp only [outerSim, outerAlpha, sim_bind, sim_liftCoins, sim_ite, sim_dite, sim_toComp, alphaS]
+    rfl
+  rw [e0, e6]
+  -- `g_c` past `g`, `d`, `τ`; the mask's sum uniform
+  have h01 := (CloseS.lift_comm _ (StateT.lift (uniformFn uniformPair l)) _).trans0
+    (CloseS.bind_right (ε := 0) _ fun g ↦ (CloseS.lift_comm _ (StateT.lift dummies) _).trans0
+      (CloseS.bind_right (ε := 0) _ fun d ↦ (CloseS.lift_comm _ (sim o.tau) _).trans0 (CloseS.bind_right (ε := 0) _ fun τ ↦
+        CloseS.shift_close (maskSum τ g) fun sg ↦ alphaS o τ sg fun α ↦ roundsS o rows tab shr ok out τ sg α g d)))
+  -- `g` into the rounds; the rounds lazy, then uniform
+  have h12 := CloseS.bind_right (ε := 0) (StateT.lift dummies) fun d ↦ CloseS.bind_right (ε := 0) (sim o.tau) fun τ ↦
+    CloseS.bind_right (ε := 0) (StateT.lift LeanPcs.uniformElement) fun sg ↦ CloseS.trans0
+      (lift_alphaS o (uniformFn uniformPair l) τ sg fun g α ↦ roundsS o rows tab shr ok out τ sg α g d)
+      (alphaS_close o τ sg le_rfl (K := fun α ↦ StateT.lift (uniformFn uniformPair l) >>= fun g ↦
+        roundsS o rows tab shr ok out τ sg α g d) (K' := fun α ↦ runM (fun _ ↦ uniformPair)
+          (roundsM (o.point τ sg α) l []) >>= tailS o rows shr ok out τ sg α d) fun α hα ↦ by
+        unfold roundsS
+        simp only [← bind_assoc]
+        exact (CloseS.bind_left (rounds_lazy _ α l _ _ _ τ []) _).trans0 (CloseS.bind_left
+          (rounds_adaptive (fun _ ↦ α) _ _ (ReadsOn.mono (fun _ _ ↦ hα) (readsOn_true _))) _))
+  -- `d` into the sides; Lemma S at the sides
+  have h23 := CloseS.bind_right (ε := 1 / 2 ^ 192) (sim o.tau) fun τ ↦
+    CloseS.bind_right (ε := 1 / 2 ^ 192) (StateT.lift LeanPcs.uniformElement) fun sg ↦ CloseS.trans0
+      (lift_alphaS o dummies τ sg fun d α ↦
+        runM (fun _ ↦ uniformPair) (roundsM (o.point τ sg α) l []) >>= tailS o rows shr ok out τ sg α d)
+      (alphaS_close o τ sg (by norm_num) fun α _ ↦
+        (CloseS.lift_comm _ (runM (fun _ ↦ uniformPair) (roundsM (o.point τ sg α) l [])) _).trans0
+          (CloseS.bind_right _ fun rr ↦ tail_close o rows shr ok out hok τ sg α rr))
+  refine h01.trans0 ?_
+  refine ((CloseS.lift_comm (uniformFn uniformPair l) (StateT.lift dummies) _).trans0
+    (CloseS.bind_right (ε := 0) _ fun d ↦ (CloseS.lift_comm _ (sim o.tau) _).trans0
+      (CloseS.bind_right (ε := 0) _ fun τ ↦ CloseS.lift_comm _ (StateT.lift LeanPcs.uniformElement) _))).trans0 ?_
+  refine h12.trans0 ?_
+  refine (CloseS.lift_comm _ (sim o.tau) _).trans0 ?_
+  refine (CloseS.bind_right (ε := 0) _ fun τ ↦ CloseS.lift_comm _ (StateT.lift LeanPcs.uniformElement) _).trans0 ?_
+  exact h23
+
+end Outer
+
+
+variable (p : Proto) (s : FsSecret p.Ctx)
+
+/-! ## The key's part -/
+
+/-- The stack claim's value `T` at a walk and a stack mask. -/
+def stackT (mS : Fin 16 → K) (w : Walk) : E :=
+  reveal (2 ^ p.stackShape.n) w.stackWeight (placeMask s.stack p.stackMaskAt mS)
 
 /-- **Hybrid A**: the claims' values and the key's OOD answers as revealed values, the key claim's
 the verifier's (completeness). -/
 noncomputable def keyIA (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) (w : Walk) (keys : Fin w.padded → E) (oc : OuterCh w.rounds) :
+    (ptsS : List E × List E) (F : Full p.Ctx p.stackShape.n p.stackMaskAt ptsS) :
     StateT SimWorld Coins (Nat ⊕ FsView) := do
   let n := p.stackShape.n
+  let w := F.pre.1.1
+  let sent := F.pre.1.2.1
+  let oc := F.pre.1.2.2.1
   let r₀ := w.run n p.stackMaskAt ptsS oc ([], []) 0
   let shK : LeanPcs.Shape := ⟨r₀.keyVars, p.keyRate⟩
-  let g ← StateT.lift (libraMask w.rounds)
-  let d ← StateT.lift dummies
-  let o := (s.at w n p.stackMaskAt ptsS oc ([], []) 0).outer mS g d
+  let keys := sent + s.vals mS w F.log
   let mK ← StateT.lift (uniformFn LeanPcs.uniformWord 16)
   if shK.Valid then do
     let k ← simCommit shK
     if KeyGood (w.run n p.stackMaskAt ptsS oc k.2.2 0) then
-      keyTail p lvS cS ptsS w (s.values w mS + keys) oc o
-        (reveal (2 ^ n) w.stackWeight (placeMask s.stack p.stackMaskAt mS)) k
+      keyTail p lvS cS ptsS w sent oc F.pre.1.2.2.2 (stackT p s mS w) k
         (fun i ↦ reveal (2 ^ r₀.keyVars) (keyWeights r₀.keyVars k.2.2.1 k.2.2.2 i)
-          (placeMask (r₀.keyWords g d keys) r₀.keyMaskAt mK))
+          (placeMask (r₀.keyWords F.g F.d keys) r₀.keyMaskAt mK))
     else pure (.inl 2)
   else pure (.inl 2)
 
 theorem keyI_close_A (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) (w : Walk) (hrows : ∀ mS, w.Holds (s.values w mS)) (keys : Fin w.padded → E)
-    (oc : OuterCh w.rounds)
-    (hα : (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).alpha ≠ 0) :
-    CloseS (keyI p s lvS mS cS ptsS w keys oc) (keyIA p s lvS mS cS ptsS w keys oc) 0 := by
+    (ptsS : List E × List E) (F : Full p.Ctx p.stackShape.n p.stackMaskAt ptsS)
+    (hrows : ∀ mS, F.pre.1.1.Holds (s.vals mS F.pre.1.1 F.log))
+    (hov : F.pre.1.2.2.2 = (s.at F.pre.1.1 F.log p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).outer
+      mS F.g F.d) :
+    CloseS (keyI p s lvS mS cS ptsS F) (keyIA p s lvS mS cS ptsS F) 0 := by
   unfold keyI keyIA keyTail
   simp only [keyWeights, Matrix.cons_val_zero, Matrix.cons_val_one]
-  refine CloseS.bind_right _ fun g ↦ CloseS.bind_right _ fun d ↦ CloseS.bind_right _ fun mK ↦ ?_
+  refine CloseS.bind_right _ fun mK ↦ ?_
   refine CloseS.ite _ (fun _ ↦ ?_) fun _ ↦ CloseS.of_eq rfl
   refine CloseS.bind_right_on _ (fun W ↦ simCommit_len _ W) fun k hk ↦ ?_
   rw [commitOf_toWords _ _ _ _ hk.1 hk.2]
@@ -200,141 +287,113 @@ theorem keyI_close_A (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : C
   refine CloseS.bind_right _ fun fin ↦ ?_
   rw [valueOf_toWords]
   refine CloseS.of_eq ?_
-  have e : reveal (2 ^ (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyVars)
-      (w.run p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyWeight
-      (placeMask ((w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyWords g d keys)
-        (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyMaskAt mK) =
-      (w.run p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyClaimOf (s.values w mS + keys)
-        ((s.at w p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).outer mS g d) :=
-    (s.at w p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyClaimComplete hα
-      (fun mS' x ↦ hrows mS' x) mS g d keys mK
-  have e2 : (Ask.weighted (toWeight (w.run p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyVars
-      (w.run p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyWeight) fin.2 :
-        Ask (⟨(w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyVars, p.keyRate⟩ : LeanPcs.Shape).n).valueOf
-      (toWords (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyVars
-        (placeMask ((w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyWords g d keys)
-          (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyMaskAt mK)) =
-      reveal (2 ^ (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyVars)
-      (w.run p.stackShape.n p.stackMaskAt ptsS oc k.2.2 fin.1).keyWeight
-      (placeMask ((w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyWords g d keys)
-        (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyMaskAt mK) :=
+  have hk : s.vals mS F.pre.1.1 F.log + (F.pre.1.2.1 + s.vals mS F.pre.1.1 F.log) = F.pre.1.2.1 := by
+    funext i
+    change s.vals mS F.pre.1.1 F.log i + (F.pre.1.2.1 i + s.vals mS F.pre.1.1 F.log i) = F.pre.1.2.1 i
+    rw [add_left_comm, CharTwo.add_self_eq_zero, add_zero]
+  have h0 := (s.at F.pre.1.1 F.log p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 k.2.2 fin.1).keyClaimComplete
+    F.pre.2.2.2.2.2.1 hrows mS F.g F.d (F.pre.1.2.1 + s.vals mS F.pre.1.1 F.log) mK
+  have e : reveal (2 ^ (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyVars)
+      (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 k.2.2 fin.1).keyWeight
+      (placeMask ((F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyWords F.g F.d
+        (F.pre.1.2.1 + s.vals mS F.pre.1.1 F.log))
+        (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyMaskAt mK) =
+      (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 k.2.2 fin.1).keyClaimOf F.pre.1.2.1
+        F.pre.1.2.2.2 := by
+    rw [hov]
+    exact h0.trans (congrArg₂ _ hk rfl)
+  have e2 : (Ask.weighted (toWeight (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 k.2.2 fin.1).keyVars
+      (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 k.2.2 fin.1).keyWeight) fin.2 :
+        Ask (⟨(F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyVars, p.keyRate⟩ :
+          LeanPcs.Shape).n).valueOf
+      (toWords (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyVars
+        (placeMask ((F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyWords F.g F.d
+          (F.pre.1.2.1 + s.vals mS F.pre.1.1 F.log))
+          (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyMaskAt mK)) =
+      reveal (2 ^ (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyVars)
+        (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 k.2.2 fin.1).keyWeight
+        (placeMask ((F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyWords F.g F.d
+          (F.pre.1.2.1 + s.vals mS F.pre.1.1 F.log))
+          (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyMaskAt mK) :=
     valueOf_toWords _ _ _ _
   rw [e2, e]
-
-/-- **Hybrid B**: the key's OOD answers uniform. -/
-noncomputable def keyIB (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) (w : Walk) (keys : Fin w.padded → E) (oc : OuterCh w.rounds) :
-    StateT SimWorld Coins (Nat ⊕ FsView) := do
-  let n := p.stackShape.n
-  let g ← StateT.lift (libraMask w.rounds)
-  let d ← StateT.lift dummies
-  keyK p lvS cS ptsS w (s.values w mS + keys) oc (reveal (2 ^ n) w.stackWeight (placeMask s.stack p.stackMaskAt mS))
-    ((s.at w n p.stackMaskAt ptsS oc ([], []) 0).outer mS g d)
+  rfl
 
 /-- **Lemma E at the key** (rank 6): its OOD answers are uniform. -/
 theorem keyIA_close_B (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) (w : Walk) (keys : Fin w.padded → E) (oc : OuterCh w.rounds) :
-    CloseS (keyIA p s lvS mS cS ptsS w keys oc) (keyIB p s lvS mS cS ptsS w keys oc) 0 := by
-  unfold keyIA keyIB keyK
+    (ptsS : List E × List E) (F : Full p.Ctx p.stackShape.n p.stackMaskAt ptsS) :
+    CloseS (keyIA p s lvS mS cS ptsS F)
+      (keyK p lvS cS ptsS F.pre.1.1 F.pre.1.2.1 F.pre.1.2.2.1 (stackT p s mS F.pre.1.1) F.pre.1.2.2.2) 0 := by
+  unfold keyIA keyK
   dsimp only
-  refine CloseS.bind_right _ fun g ↦ CloseS.bind_right _ fun d ↦ ?_
-  by_cases hv : (⟨(w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyVars, p.keyRate⟩ :
+  by_cases hv : (⟨(F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).keyVars, p.keyRate⟩ :
     LeanPcs.Shape).Valid
   · simp only [hv, ↓reduceIte]
     refine ((CloseS.lift_comm _ _ _).trans (CloseS.bind_right (ε := 0) _ fun k ↦ ?_)).mono (by norm_num)
-    by_cases hk : KeyGood (w.run p.stackShape.n p.stackMaskAt ptsS oc k.2.2 0)
+    by_cases hk : KeyGood (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 k.2.2 0)
     · simp only [hk, ↓reduceIte]
       rw [CloseS.lift_map_bind (uniformFn LeanPcs.uniformWord 16) (fun mK i ↦ reveal _ _ _)]
-      refine CloseS.lift_close (close_of_uniformOn (reveals_uniform _ _ _ (Run.key_fits _) ?_)
+      exact CloseS.lift_close (close_of_uniformOn (reveals_uniform _ _ _ (Run.key_fits _) hk)
         (uniformFn_uniformOn LeanPcs.uniformElement_uniformOn 2)) _
-      exact hk
     · simp only [hk, ↓reduceIte]
       exact CloseS.lift_drop _ _
   · simp only [hv, ↓reduceIte]
     exact CloseS.lift_drop _ _
 
-/-- **Lemma S at the outer proof**: it is within `1/2^192` of uniform. -/
-theorem keyIB_close_C (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) (w : Walk) (keys : Fin w.padded → E) (oc : OuterCh w.rounds)
-    (hg : StackGood (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0)) :
-    CloseS (keyIB p s lvS mS cS ptsS w keys oc)
-      (simKey p lvS cS ptsS w (s.values w mS + keys) oc
-        (reveal (2 ^ p.stackShape.n) w.stackWeight (placeMask s.stack p.stackMaskAt mS))) (1 / 2 ^ 192) := by
-  unfold keyIB simKey
-  dsimp only
-  refine ((CloseS.lift_comm _ (StateT.lift dummies) fun g d ↦ keyK p lvS cS ptsS w (s.values w mS + keys) oc
-    (reveal (2 ^ p.stackShape.n) w.stackWeight (placeMask s.stack p.stackMaskAt mS))
-    ((s.at w p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).outer mS g d)).trans
-      (δ := 1 / 2 ^ 192) ?_).mono (by norm_num)
-  have e := CloseS.lift_bind_lift dummies (libraMask w.rounds) (fun d (g : E × (Fin w.rounds → E × E)) ↦
-    (s.at w p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).outer mS g d)
-    (keyK p lvS cS ptsS w (s.values w mS + keys) oc
-      (reveal (2 ^ p.stackShape.n) w.stackWeight (placeMask s.stack p.stackMaskAt mS)))
-  erw [e]
-  exact CloseS.lift_close (outer_close _ hg.2.2.2.2.1 _ _ _ _ _ hg.2.2.2.2.2.1 hg.2.2.2.2.2.2.1
-    hg.2.2.2.2.2.2.2) _
+/-! ## The walk and the outer proof -/
 
-/-! ## The walk's part -/
+/-- **What the prover's walk and outer proof give**: the record holds at the values, and the outer
+proof is the witness's at its challenges. -/
+theorem preReal_facts (hv : s.Valid p) (mS : Fin 16 → K) (cS : Commitment) (ptsS : List E × List E) :
+    (preReal p s mS cS ptsS).Returns fun r ↦ ∀ F : Full p.Ctx p.stackShape.n p.stackMaskAt ptsS, r = some F → (∀ mS', F.pre.1.1.Holds (s.vals mS' F.pre.1.1 F.log)) ∧
+      F.pre.1.2.2.2 = (s.at F.pre.1.1 F.log p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).outer
+        mS F.g F.d := by
+  unfold preReal walkProver
+  apply Free.returns_bind (P := fun x ↦ ∀ mS', x.1.Holds (s.vals mS' x.1 x.2))
+  · intro x hx
+    apply Free.returns_bind (P := fun _ ↦ True)
+    · intro ka _
+      apply outerProver_facts (R := fun (F : Full p.Ctx p.stackShape.n p.stackMaskAt ptsS) ↦
+        (∀ mS', F.pre.1.1.Holds (s.vals mS' F.pre.1.1 F.log)) ∧
+          F.pre.1.2.2.2 = (s.at F.pre.1.1 F.log p.stackShape.n p.stackMaskAt ptsS F.pre.1.2.2.1 ([], []) 0).outer
+            mS F.g F.d)
+      intro gc g d τ α rr γ h hrr
+      refine ⟨hx, ?_⟩
+      change ((gc + maskSum τ g, rr.1), _) = _
+      rw [hrr]
+      rfl
+    · exact Free.returns_true _
+  · exact toComp_returns (hv cS)
 
-/-- The stack claim's value `T` at a walk and a stack mask. -/
-def stackT (mS : Fin 16 → K) (w : Walk) : E :=
-  reveal (2 ^ p.stackShape.n) w.stackWeight (placeMask s.stack p.stackMaskAt mS)
+theorem outerProver_map {l : Nat} {β γ : Type} (o : OuterFs l) (rows : Nat) (tab : Dummies → Fin 3 → Nat → E)
+    (shr : (Fin l → E) → Fin 3 → E) (ok : E → (Fin l → E) → Prop)
+    (out : E × (Fin l → E × E) → Dummies → (x : OuterCh l × OuterView l) → ok x.1.2.1 x.1.2.2.1 → β) (φ : β → γ) :
+    Option.map φ <$> outerProver o rows tab shr ok out = outerProver o rows tab shr ok fun g d x h ↦ φ (out g d x h) := by
+  simp only [outerProver, outerAlpha, outerRounds, outerEnd, map_bind, apply_ite, apply_dite, map_pure, Option.map_some,
+    Option.map_none]
 
-/-- **The walk's part after hybrids A, B, S**: the key part simulated but for `T`. -/
-noncomputable def walkB (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) : StateT SimWorld Coins (Nat ⊕ FsView) := do
-  let w ← sim (p.walk cS)
-  let keys ← StateT.lift (uniformFn LeanPcs.uniformElement w.padded)
-  let oc ← sim (p.outer cS w (s.values w mS + keys))
-  if StackGood (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0) then
-    simKey p lvS cS ptsS w (s.values w mS + keys) oc (stackT p s mS w)
-  else pure (.inl 1)
+/-- **The walk and the outer proof, simulated** (Lemmas P and S per message): the auxiliary scalars
+uniform by their keys, the outer proof by `outerFs_close`, then each hidden scalar read uniform by
+its key (`padded_adaptive`). -/
+theorem pre_close (mS : Fin 16 → K) (cS : Commitment) (ptsS : List E × List E) :
+    CloseS (sim (Option.map Full.pre <$> preReal p s mS cS ptsS)) (sim (preSim p cS ptsS)) (1 / 2 ^ 192) := by
+  have e : Option.map Full.pre <$> preReal p s mS cS ptsS = walkProver p s mS cS >>= fun x ↦
+      liftCoins (uniformFn LeanPcs.uniformElement x.1.padded) >>= fun ka ↦
+        outerProver (p.outer cS x.1 (sentOf x.1 x.2 (s.vals mS x.1 x.2 + ka))) x.1.rows
+          (tableOf x.1 (s.vals mS x.1 x.2)) (shareOf x.1 (s.vals mS x.1 x.2)) (okOf p.stackShape.n p.stackMaskAt ptsS x.1)
+          fun _ _ y h ↦ (⟨⟨x.1, sentOf x.1 x.2 (s.vals mS x.1 x.2 + ka), y.1, y.2⟩, h⟩ :
+            Pre p.stackShape.n p.stackMaskAt ptsS) := by
+    simp only [preReal, map_bind, outerProver_map]
+  rw [e, sim_bind]
+  simp only [preSim, walkProver, sim_bind, sim_liftCoins, sim_toComp]
+  refine ((CloseS.bind_right (ε := 1 / 2 ^ 192) _ fun x ↦ ?_).trans
+    (CloseS.bind_left (padded_adaptive _ _) _)).mono (by norm_num)
+  exact (CloseS.shiftFn_close _ _ fun u ↦ sim (outerProver (p.outer cS x.1 (sentOf x.1 x.2 u)) x.1.rows
+      (tableOf x.1 (s.vals mS x.1 x.2)) (shareOf x.1 (s.vals mS x.1 x.2)) (okOf p.stackShape.n p.stackMaskAt ptsS x.1)
+      fun _ _ y h ↦ (⟨⟨x.1, sentOf x.1 x.2 u, y.1, y.2⟩, h⟩ : Pre p.stackShape.n p.stackMaskAt ptsS))).trans0
+      (CloseS.bind_right _ fun u ↦ outerFs_close _ _ _ _ _ _ fun _ _ h ↦ ⟨h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+        h.2.2.2.2.2.2.2⟩)
 
-theorem walkI_close_B (hv : s.Valid p) (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) : CloseS (walkI p s lvS mS cS ptsS) (walkB p s lvS mS cS ptsS) (1 / 2 ^ 192) := by
-  unfold walkI walkB
-  refine CloseS.bind_right_on _ (sim_returns (hv cS)) fun w hw ↦
-    CloseS.bind_right _ fun keys ↦ CloseS.bind_right _ fun oc ↦ ?_
-  refine CloseS.ite _ (fun hg ↦ ?_) fun _ ↦ (CloseS.of_eq rfl).mono (by norm_num)
-  exact (((keyI_close_A p s lvS mS cS ptsS w hw keys oc hg.2.2.2.2.1).trans
-    (keyIA_close_B p s lvS mS cS ptsS w keys oc)).trans (keyIB_close_C p s lvS mS cS ptsS w keys oc hg)).mono
-    (by norm_num)
-
-/-- **The simulator's walk part, `T` given** as a function of the walk. -/
-noncomputable def walkT (lvS : Array (Array Digest256)) (cS : Commitment) (ptsS : List E × List E)
-    (T : Walk → E) : StateT SimWorld Coins (Nat ⊕ FsView) := do
-  let x ← walkPre p cS ptsS
-  x.elim (pure (.inl 1)) fun γ ↦ simKey p lvS cS ptsS γ.1.1 γ.1.2.1 γ.1.2.2 (T γ.1.1)
-
-theorem walkT_eq (lvS : Array (Array Digest256)) (cS : Commitment) (ptsS : List E × List E) (T : Walk → E) :
-    walkT p lvS cS ptsS T = (do
-      let w ← sim (p.walk cS)
-      let sent ← StateT.lift (uniformFn LeanPcs.uniformElement w.padded)
-      let oc ← sim (p.outer cS w sent)
-      if StackGood (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0) then
-        simKey p lvS cS ptsS w sent oc (T w)
-      else pure (.inl 1)) := by
-  unfold walkT walkPre
-  simp only [bind_assoc]
-  refine bind_congr fun w ↦ bind_congr fun sent ↦ bind_congr fun oc ↦ ?_
-  split_ifs
-  · rw [pure_bind]; rfl
-  · rw [pure_bind]; rfl
-
-/-- **Hybrid P**: the padded scalars uniform. -/
-theorem walkB_close_T (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) : CloseS (walkB p s lvS mS cS ptsS) (walkT p lvS cS ptsS (stackT p s mS)) 0 := by
-  rw [walkT_eq]
-  unfold walkB
-  refine CloseS.bind_right _ fun w ↦ ?_
-  rw [CloseS.lift_map_bind _ (fun keys ↦ s.values w mS + keys) fun sent ↦ (do
-    let oc ← sim (p.outer cS w sent)
-    if StackGood (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0) then
-      simKey p lvS cS ptsS w sent oc (stackT p s mS w)
-    else pure (.inl 1))]
-  have hu := uniformFn_uniformOn LeanPcs.uniformElement_uniformOn w.padded
-  exact CloseS.lift_close (close_of_uniformOn (uniformOn_map_self hu (fun _ _ ↦ trivial)
-    fun _ _ _ _ h ↦ add_left_cancel h) hu) _
 
 /-! ## The stack's OOD answers and `T`, jointly -/
 
@@ -429,13 +488,15 @@ theorem uniform_split3 {c : Coins (Fin 3 → E)} (h : c.UniformOn Set.univ) :
 def oodS (pts : List E × List E) (mS : Fin 16 → K) : Fin 2 → E :=
   fun i ↦ reveal (2 ^ p.stackShape.n) (keyWeights p.stackShape.n pts.1 pts.2 i) (placeMask s.stack p.stackMaskAt mS)
 
-/-- **The attempt after the walk's hybrids**: the stack's OOD answers as revealed values. -/
+/-- **The attempt after the hybrids A, B, S, P**: the stack's OOD answers as revealed values. -/
 noncomputable def attemptD : StateT SimWorld Coins (Nat ⊕ FsView) := do
   let mS ← StateT.lift (uniformFn LeanPcs.uniformWord 16)
   if p.stackShape.Valid then do
     let c ← simCommit p.stackShape
-    if OodGood p.stackShape.n p.stackMaskAt c.2.2 then
-      walkT p c.2.1 ⟨c.1, (oodS p s c.2.2 mS 0, oodS p s c.2.2 mS 1)⟩ c.2.2 (stackT p s mS)
+    if OodGood p.stackShape.n p.stackMaskAt c.2.2 then do
+      let x ← sim (preSim p ⟨c.1, (oodS p s c.2.2 mS 0, oodS p s c.2.2 mS 1)⟩ c.2.2)
+      x.elim (pure (.inl 1)) fun γ ↦ keyK p c.2.1 ⟨c.1, (oodS p s c.2.2 mS 0, oodS p s c.2.2 mS 1)⟩ c.2.2
+        γ.1.1 γ.1.2.1 γ.1.2.2.1 (stackT p s mS γ.1.1) γ.1.2.2.2
     else pure (.inl 1)
   else pure (.inl 1)
 
@@ -451,11 +512,27 @@ theorem attemptI_close_D (hv : s.Valid p) : CloseS (attemptI p s) (attemptD p s)
     show reveal (2 ^ p.stackShape.n) (oodWeight p.stackShape.n c.2.2.2) (placeMask s.stack p.stackMaskAt mS) =
       oodS p s c.2.2 mS 1 from rfl]
   refine CloseS.ite _ (fun _ ↦ ?_) fun _ ↦ (CloseS.of_eq rfl).mono (by norm_num)
-  exact ((walkI_close_B p s hv _ _ _ _).trans (walkB_close_T p s _ _ _ _)).mono (by norm_num)
+  have e : (sim (preReal p s mS ⟨c.1, (oodS p s c.2.2 mS 0, oodS p s c.2.2 mS 1)⟩ c.2.2) >>= fun x ↦
+      x.elim (pure (.inl 1)) fun F ↦ keyK p c.2.1 ⟨c.1, (oodS p s c.2.2 mS 0, oodS p s c.2.2 mS 1)⟩ c.2.2
+        F.pre.1.1 F.pre.1.2.1 F.pre.1.2.2.1 (stackT p s mS F.pre.1.1) F.pre.1.2.2.2) =
+      sim (Option.map Full.pre <$> preReal p s mS ⟨c.1, (oodS p s c.2.2 mS 0, oodS p s c.2.2 mS 1)⟩ c.2.2) >>=
+        fun x ↦ x.elim (pure (.inl 1)) fun γ ↦ keyK p c.2.1 ⟨c.1, (oodS p s c.2.2 mS 0, oodS p s c.2.2 mS 1)⟩
+          c.2.2 γ.1.1 γ.1.2.1 γ.1.2.2.1 (stackT p s mS γ.1.1) γ.1.2.2.2 := by
+    rw [map_eq_pure_bind, sim_bind, bind_assoc]
+    refine bind_congr fun x ↦ ?_
+    rcases x with _ | F <;> rfl
+  refine CloseS.trans0 (CloseS.bind_right_on _ (sim_returns (preReal_facts p s hv mS _ c.2.2))
+    (g := fun x ↦ x.elim (pure (.inl 1)) fun F ↦ keyK p c.2.1 ⟨c.1, (oodS p s c.2.2 mS 0, oodS p s c.2.2 mS 1)⟩
+      c.2.2 F.pre.1.1 F.pre.1.2.1 F.pre.1.2.2.1 (stackT p s mS F.pre.1.1) F.pre.1.2.2.2) fun x hx ↦ ?_) ?_
+  · rcases x with _ | F
+    · exact CloseS.of_eq rfl
+    · exact (keyI_close_A p s _ mS _ _ F (hx F rfl).1 (hx F rfl).2).trans0 (keyIA_close_B p s _ mS _ _ F)
+  · rw [e]
+    exact CloseS.bind_left (pre_close p s mS _ _) _
 
 /-- **The joint step at the stack** (rank 6 at its points, then rank 9 at each walk). -/
 theorem attemptD_close_sim : CloseS (attemptD p s) (simAttempt p) 0 := by
-  unfold attemptD simAttempt simWalk walkT
+  unfold attemptD simAttempt simWalk
   by_cases hv : p.stackShape.Valid
   · simp only [hv, ↓reduceIte]
     refine ((CloseS.lift_comm _ _ _).trans (CloseS.bind_right (ε := 0) _ fun c ↦ ?_)).mono (by norm_num)
@@ -475,8 +552,8 @@ theorem attemptD_close_sim : CloseS (attemptD p s) (simAttempt p) 0 := by
         refine Prod.ext (funext fun i ↦ ?_) rfl
         fin_cases i <;> rfl
       have hj := joint_close (β := Nat ⊕ FsView) (Γ := Pre p.stackShape.n p.stackMaskAt c.2.2) hU (oodS p s c.2.2) hA (fun γ mS ↦ stackT p s mS γ.1.1) hAB
-        (fun o ↦ walkPre p ⟨c.1, (o 0, o 1)⟩ c.2.2) (fun _ ↦ pure (.inl 1))
-        (fun o γ T ↦ simKey p c.2.1 ⟨c.1, (o 0, o 1)⟩ c.2.2 γ.1.1 γ.1.2.1 γ.1.2.2 T)
+        (fun o ↦ sim (preSim p ⟨c.1, (o 0, o 1)⟩ c.2.2)) (fun _ ↦ pure (.inl 1))
+        (fun o γ T ↦ keyK p c.2.1 ⟨c.1, (o 0, o 1)⟩ c.2.2 γ.1.1 γ.1.2.1 γ.1.2.2.1 T γ.1.2.2.2)
       exact hj
     · simp only [hg, ↓reduceIte]
       exact CloseS.lift_drop _ _
@@ -509,7 +586,7 @@ simulator's world (`zkSim`: given only the public side `p`, programming `π`), o
 probabilities within `zkModeBound (n A + Q_D) n`, `A = p.attemptCalls` the calls of an attempt
 (`attempt_calls`), for a distinguisher of at most `Q_D` calls and a valid witness (`hv`: the record
 holds at every walk the statement's walk stage produces, `Rec.rows_hold` from the plain walk). -/
-theorem zeroKnowledge_holds (p : Proto) (s : FsSecret) (hv : s.Valid p) (D : Option FsView → Rpm.Comp Bool)
+theorem zeroKnowledge_holds (p : Proto) (s : FsSecret p.Ctx) (hv : s.Valid p) (D : Option FsView → Rpm.Comp Bool)
     (n : Nat) {QD : Nat} (hD : ∀ v, (D v).QueryCostAtMost Rpm.permutationCallCost QD) :
     Pr (Rpm.run (realEnv (zkReal p s D n))) (· = true) - Pr (zkSim p D n) (· = true) ≤
         zkModeBound (n * p.attemptCalls + QD) n ∧
@@ -525,3 +602,4 @@ theorem zeroKnowledge_holds (p : Proto) (s : FsSecret) (hv : s.Valid p) (D : Opt
 end ZkMode
 
 end
+
