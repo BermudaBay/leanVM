@@ -699,6 +699,204 @@ theorem ring_outer (lanes : Usize) (phi : Aeneas.Std.Array E 192#usize) (a : all
         List.map_cons, e2, ringRowV, List.range_eq_range']
       simp [alloc.vec.Vec.new]
 
+/-! ## Each arm's block -/
+
+theorem massert_ok {P : Prop} [Decidable P] {x : Unit} (h : massert P = .ok x) : P := by
+  unfold massert at h
+  split at h
+  · assumption
+  · exact absurd h fail_not_ok
+
+/-- The model term of an extracted one. -/
+def termOf : whir.terms.Term → Term
+  | .Window o p s => .window o.val p.val s
+  | .Ring o p phi => .ring o.val p.val (phiOf phi)
+
+/-- The window's offset and size. -/
+def span : whir.terms.Term → Nat × Nat
+  | .Window o p _ => (o.val, 2 ^ p.val.length)
+  | .Ring o p _ => (o.val, 2 ^ p.val.length)
+
+/-- **A term's value on the words**: its weight times the words, over its window. -/
+def termValue (words : Slice U64) (t : whir.terms.Term) : E :=
+  ∑ j ∈ range (span t).2, (termOf t).weight ((span t).1 + j) * ofK (wK words ((span t).1 + j))
+
+/-- `eq_table` is its sequential twin (the test `eq_table_and_evaluate_lanes_are_the_sequential_twins`). -/
+def EqTableTwin : Prop :=
+  ∀ s v, primitives.multilinear.eq_table s = .ok v → whir.terms.eq_table_seq s = .ok v
+
+/-- `evaluate_lanes`' lane evaluations are its sequential twin's (the same test). -/
+def EvaluateLanesTwin : Prop :=
+  ∀ w p f r, lean_pcs_prover.evaluate_lanes w p f = .ok r → whir.terms.evaluate_lanes_seq w p f = .ok r.1
+
+/-- `ring_sums` is its sequential twin (the test `ring_sums_are_the_sequential_twin`). -/
+def RingSumsTwin : Prop :=
+  ∀ w f b l r, whir.terms.ring_sums w f b l = .ok r → whir.terms.ring_sums_seq w f b l = .ok r
+
+theorem rowDot_map (f g : Nat → E) (n : Nat) :
+    rowDot ((List.range n).map f) ((List.range n).map g) = ∑ u ∈ range n, f u * g u := by
+  rw [rowDot, List.length_map, List.length_range]
+  refine sum_congr rfl fun u hu ↦ ?_
+  have hu' := mem_range.mp hu
+  simp [List.getD_eq_getElem?_getD, List.getElem?_range hu']
+
+theorem rowDot_map' (f : Nat → E) (v : List E) (n : Nat) :
+    rowDot ((List.range n).map f) v = ∑ u ∈ range n, f u * v.getD u 0 := by
+  rw [rowDot, List.length_map, List.length_range]
+  refine sum_congr rfl fun u hu ↦ ?_
+  have hu' := mem_range.mp hu
+  simp [List.getD_eq_getElem?_getD, List.getElem?_range hu']
+
+theorem prodValue_map (f g : Nat → List E) (n : Nat) :
+    prodValue ((List.range n).map f) ((List.range n).map g) = ∑ k ∈ range n, rowDot (f k) (g k) := by
+  rw [prodValue, List.length_map, List.length_range]
+  refine sum_congr rfl fun k hk ↦ ?_
+  have hk' := mem_range.mp hk
+  simp [List.getD_eq_getElem?_getD, List.getElem?_range hk']
+
+/-- A window's sum split at the lane bits: `j = c · 2^fold + u`, `eq(p, j) = eq(p[..fold], u) eq(p[fold..], c)`. -/
+theorem window_split (G : E → Nat → E) (p : List E) {fold : Nat} (hf : fold ≤ p.length) :
+    ∑ j ∈ range (2 ^ p.length), G (eqk p j) j = ∑ c ∈ range (2 ^ (p.length - fold)), ∑ u ∈ range (2 ^ fold),
+      G (eqk (p.take fold) u * eqk (p.drop fold) c) (c * 2 ^ fold + u) := by
+  rw [show 2 ^ p.length = 2 ^ (p.length - fold) * 2 ^ fold by rw [← pow_add]; congr 1; omega, sum_range_mul]
+  refine sum_congr rfl fun c _ ↦ sum_congr rfl fun u hu ↦ ?_
+  have hu' := mem_range.mp hu
+  have hl : (p.take fold).length = fold := by simp; omega
+  conv_lhs => rw [← List.take_append_drop fold p, eqk_append, hl]
+  rw [show (c * 2 ^ fold + u) % 2 ^ fold = u by rw [Nat.mul_comm]; simp [Nat.mod_eq_of_lt hu'],
+    show (c * 2 ^ fold + u) / 2 ^ fold = c by rw [Nat.mul_comm, Nat.mul_add_div (by positivity),
+      Nat.div_eq_of_lt hu', add_zero]]
+
+theorem weight_window {o : Usize} {p : alloc.vec.Vec E} {s : E} {j : Nat} (hj : j < 2 ^ p.val.length) :
+    (termOf (.Window o p s)).weight (o.val + j) = s * eqk p.val j := by
+  rw [termOf, Term.weight, ite_pos' ⟨by omega, by omega⟩, Nat.add_sub_cancel_left]
+
+theorem weight_ring {o : Usize} {p : alloc.vec.Vec E} {phi : Aeneas.Std.Array E 192#usize} {j : Nat}
+    (hj : j < 2 ^ p.val.length) :
+    (termOf (.Ring o p phi)).weight (o.val + j) = applyPhi (phiOf phi) (eqk p.val j) := by
+  rw [termOf, Term.weight, ite_pos' ⟨by omega, by omega⟩, Nat.add_sub_cancel_left]
+
+theorem vec_take_ok {α : Type} {v : alloc.vec.Vec α} {s : Slice α} {n : Usize}
+    (h : alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice α) v { «end» := n } = .ok s) :
+    s.val = v.val.take n.val ∧ n.val ≤ v.val.length := by
+  unfold alloc.vec.Vec.index at h
+  exact slice_take_ok' h
+
+/-- **A window term's block**: a cell-wide window's one product (lane weights `scale eq(p[..fold], u)`, values the
+lanes' evaluations), a narrower one's single product on its cell. -/
+theorem appends_window (hE : EqTableTwin) (hV : EvaluateLanesTwin) (fold : Usize) (words : Slice U64) (o : Usize)
+    (p : alloc.vec.Vec E) (sc : E) :
+    Appends fold words (.Window o p sc) (termValue words (.Window o p sc)) := by
+  intro W V W' V' _ h
+  unfold whir.terms.products at h
+  obtain ⟨lanes, hl, h⟩ := bind_eq_ok'.mp h
+  have hl' := shl_one_ok hl
+  simp only [termValue, span]
+  rw [sum_congr rfl fun j hj ↦ by rw [weight_window (mem_range.mp hj)]]
+  have hd := deref_val p
+  dsimp only at h
+  split_ifs at h with hf
+  · obtain ⟨s, hs, h⟩ := bind_eq_ok'.mp h
+    obtain ⟨hs1, hs2⟩ := vec_take_ok hs
+    obtain ⟨a, ha, h⟩ := bind_eq_ok'.mp h
+    obtain ⟨al, av⟩ := eq_table_seq_ok (hE _ _ ha)
+    obtain ⟨wts, hw, h⟩ := bind_eq_ok'.mp h
+    have hw' := scale_loop sc a _ 0#usize _ wts rfl hw
+    obtain ⟨W1, hW1, h⟩ := bind_eq_ok'.mp h
+    obtain ⟨s1, hs1', h⟩ := bind_eq_ok'.mp h
+    obtain ⟨t1, t2⟩ := slice_drop_ok hs1'
+    obtain ⟨i2, hi2, h⟩ := bind_eq_ok'.mp h
+    have hi2' := shl_one_ok hi2
+    obtain ⟨s2, hs2', h⟩ := bind_eq_ok'.mp h
+    obtain ⟨u1, u2⟩ := slice_take_ok' hs2'
+    obtain ⟨⟨v, ev⟩, hv, h⟩ := bind_eq_ok'.mp h
+    obtain ⟨-, vl, vv⟩ := evaluate_lanes_seq_ok (hV _ _ _ _ hv)
+    obtain ⟨V1, hV1, h⟩ := bind_eq_ok'.mp h
+    simp only [Result.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have hfl : fold.val ≤ p.val.length := by scalar_tac
+    have htl : (p.val.take fold.val).length = fold.val := by simp; omega
+    rw [hs1, htl] at al av
+    dsimp only at vv vl
+    rw [hd] at vv
+    refine ⟨[wts], [v], push_eq_ok hW1, push_eq_ok hV1, rfl, ?_⟩
+    simp only [List.map_cons, List.map_nil, prodValue, List.length_singleton, sum_range_one, List.getD_cons_zero]
+    rw [hw', show (0#usize : Usize).val = 0 by simp, Nat.sub_zero, al, ← List.range_eq_range',
+      show (alloc.vec.Vec.new E).val = [] from rfl, List.nil_append, ← vl, rowDot_map',
+      window_split (fun e j ↦ sc * e * ofK (wK words (o.val + j))) p.val hfl, vl, Finset.sum_comm]
+    refine sum_congr rfl fun u hu ↦ ?_
+    have hu' := mem_range.mp hu
+    rw [vv u hu', mul_sum]
+    refine sum_congr rfl fun c hc ↦ ?_
+    have hc' := mem_range.mp hc
+    have hj : c * 2 ^ fold.val + u < 2 ^ p.val.length := by
+      have : (c + 1) * 2 ^ fold.val ≤ 2 ^ (p.val.length - fold.val) * 2 ^ fold.val :=
+        Nat.mul_le_mul_right _ hc'
+      rw [← pow_add, Nat.sub_add_cancel hfl] at this
+      rw [Nat.succ_mul] at this; omega
+    have hw2 : wK s2 (c * 2 ^ fold.val + u) = wK words (o.val + (c * 2 ^ fold.val + u)) := by
+      have hpl : (alloc.vec.Vec.len p).val = p.val.length := by simp
+      simp only [wK, List.getD_eq_getElem?_getD, u1, t1, List.getElem?_take, hi2', hpl, hj, ite_true,
+        List.getElem?_drop]
+    rw [av u (by omega), hw2]
+    ring
+  · obtain ⟨i2, hi2, h⟩ := bind_eq_ok'.mp h
+    have hi2' := shl_one_ok hi2
+    obtain ⟨b, hb, h⟩ := bind_eq_ok'.mp h
+    obtain ⟨_, hm, h⟩ := bind_eq_ok'.mp h
+    have hP := multiple_ok hb (massert_ok hm)
+    obtain ⟨cell, hc, h⟩ := bind_eq_ok'.mp h
+    have hc' := shr_ok hc
+    obtain ⟨first, hfi, h⟩ := bind_eq_ok'.mp h
+    have hfi' := UScalar.rem_spec o (y := lanes) (by rw [hl']; positivity)
+    rw [hfi, WP.spec_ok] at hfi'
+    obtain ⟨eq, he, h⟩ := bind_eq_ok'.mp h
+    obtain ⟨el, ev⟩ := eq_table_seq_ok (hE _ _ he)
+    rw [hd] at el ev
+    obtain ⟨⟨wts, vals⟩, hwv, h⟩ := bind_eq_ok'.mp h
+    obtain ⟨e1, e2⟩ := small_loop words sc lanes cell first eq _ 0#usize _ _ wts vals rfl hwv
+    obtain ⟨W1, hW1, h⟩ := bind_eq_ok'.mp h
+    obtain ⟨V1, hV1, h⟩ := bind_eq_ok'.mp h
+    simp only [Result.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    refine ⟨[wts], [vals], push_eq_ok hW1, push_eq_ok hV1, rfl, ?_⟩
+    simp only [List.map_cons, List.map_nil, prodValue, List.length_singleton, sum_range_one, List.getD_cons_zero]
+    rw [e1, e2, show (0#usize : Usize).val = 0 by simp, Nat.sub_zero, ← List.range_eq_range',
+      show (alloc.vec.Vec.new E).val = [] from rfl, List.nil_append, List.nil_append, rowDot_map]
+    have hpl : (alloc.vec.Vec.len p).val = p.val.length := by simp
+    rw [hpl] at hi2'
+    have hlt : p.val.length < fold.val := by scalar_tac
+    rw [hi2'] at hP
+    rw [hl'] at hfi' ⊢
+    set P := 2 ^ p.val.length
+    set L := 2 ^ fold.val
+    have hPL : P ∣ L := pow_dvd_pow 2 hlt.le
+    have hfP : P ∣ first.val := by rw [hfi', Nat.dvd_mod_iff hPL]; exact Nat.dvd_of_mod_eq_zero hP
+    have hfL : first.val < L := by rw [hfi']; exact Nat.mod_lt _ (by positivity)
+    have hfit : first.val + P ≤ L := by
+      obtain ⟨q, hq⟩ := hfP
+      obtain ⟨r, hr⟩ := hPL
+      have hP0 : 0 < P := by positivity
+      rw [hq, hr] at hfL ⊢
+      have : q < r := Nat.lt_of_mul_lt_mul_left hfL
+      calc P * q + P = P * (q + 1) := by ring
+        _ ≤ P * r := Nat.mul_le_mul_left _ this
+    have hoff : cell.val * L + first.val = o.val := by
+      rw [hc', hfi', Nat.mul_comm]; exact Nat.div_add_mod _ _
+    obtain ⟨R, hR⟩ : ∃ R, L = first.val + P + R := ⟨L - first.val - P, by omega⟩
+    have hr : range L = range (first.val + P + R) := by rw [← hR]
+    rw [hr, sum_range_add, sum_range_add]
+    have z1 : ∑ u ∈ range first.val, smallW sc first.val eq.val u * ofK (wK words (cell.val * L + u)) = 0 :=
+      sum_eq_zero fun u hu ↦ by
+        rw [smallW, ite_neg' (by have := mem_range.mp hu; omega), zero_mul]
+    have z2 : ∑ x ∈ range R, smallW sc first.val eq.val (first.val + P + x) *
+        ofK (wK words (cell.val * L + (first.val + P + x))) = 0 :=
+      sum_eq_zero fun u _ ↦ by rw [smallW, ite_neg' (by omega), zero_mul]
+    rw [z1, z2, zero_add, add_zero]
+    refine sum_congr rfl fun j hj ↦ ?_
+    have hj' := mem_range.mp hj
+    rw [smallW, ite_pos' ⟨by omega, by omega⟩, Nat.add_sub_cancel_left, ev j hj', ← add_assoc, hoff]
+
 end ZkMode.Extracted
 
 end
