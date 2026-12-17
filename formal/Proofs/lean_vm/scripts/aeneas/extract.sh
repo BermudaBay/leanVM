@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The zk Rust extracted by Charon and Aeneas (`LeanVM/ZkMode/Extracted`): the verifier's `zk` module and
-# `lean_vm_zk::masks_full_rank` and `masks_hide`, and the prover's `Pads::pad`. Runs both on the Rust at REV
+# `lean_vm_zk`'s mask checks and weights, the prover's `Pads::pad` and lean_pcs's terms. Runs both on the Rust at REV
 # (a scratch worktree) and writes the generated `Types.lean` and `Funs.lean` of each crate; `--check`
 # fails when they differ from the checked-in ones. The externals (`*External.lean`) are written by hand:
 # the field `E` is opaque (its arithmetic is the statement's, `Spec/Field.lean`).

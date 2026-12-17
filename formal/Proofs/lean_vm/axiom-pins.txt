@@ -129,6 +129,10 @@ ZkMode.Extracted.claim_mask_weights_onMask
 ZkMode.window_weight_mask
 ZkMode.claimWeight_terms
 ZkMode.Extracted.ring_sums_seq_refines
+ZkMode.Extracted.apply_seq_ok
+ZkMode.Extracted.value_ok
+ZkMode.Extracted.prepare_on_value
+ZkMode.Extracted.hideWeights_of_extracted
 ZkMode.Extracted.pad_ok
 ZkMode.Extracted.padAll_ok
 ZkMode.Extracted.pads_refine
