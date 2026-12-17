@@ -111,22 +111,36 @@ fn add_row(rows: &mut [Vec<K>], r: usize, p: usize, factor: K) {
 /// The weights on the mask words `at..at + MASK_WORDS` (`at` aligned) of the evaluation at `z`: `eq(z, at + j)`, the
 /// product of the high variables' factor and `eq(z_0..z_3, j)`.
 fn eq_on_mask(z: &[E], at: u64) -> Vec<E> {
-    let high = (z.iter().enumerate().skip(MASK_VARS)).fold(E::ONE, |acc, (k, &zk)| {
-        acc * if (at >> k) & 1 == 1 { zk } else { E::ONE + zk }
-    });
-    eq_kernel(&z[..MASK_VARS]).into_iter().map(|e| high * e).collect()
+    let mut high = E::ONE;
+    let mut k = MASK_VARS;
+    while k < z.len() {
+        high = high * if (at >> k) & 1 == 1 { z[k] } else { E::ONE + z[k] };
+        k += 1;
+    }
+    scaled(high, eq_kernel(&z[..MASK_VARS]))
+}
+
+/// `scale` times each entry.
+fn scaled(scale: E, mut w: Vec<E>) -> Vec<E> {
+    let mut j = 0;
+    while j < w.len() {
+        w[j] = scale * w[j];
+        j += 1;
+    }
+    w
 }
 
 /// The two OOD answers' weights on the mask words at `at` of a commitment of `2^n` words with root `root`: the first
 /// rows of Lemma E's matrix.
 pub fn ood_mask_weights(n: usize, root: &Digest, at: u64) -> [Vec<E>; 2] {
-    ood_points(n as u8, root).map(|z| eq_on_mask(&z, at))
+    let z = ood_points(n as u8, root);
+    [eq_on_mask(&z[0], at), eq_on_mask(&z[1], at)]
 }
 
 /// The claim value's weights on the mask words: `scale eq(p, j)`, `p` the mask claim's point and `scale` its batching
 /// power.
 pub fn claim_mask_weights(scale: E, p: &[E]) -> Vec<E> {
-    eq_kernel(p).into_iter().map(|e| scale * e).collect()
+    scaled(scale, eq_kernel(p))
 }
 
 /// Lemma E's check, public, on both commitments: the stack's three revealed values (its two OOD answers and `T`, whose
