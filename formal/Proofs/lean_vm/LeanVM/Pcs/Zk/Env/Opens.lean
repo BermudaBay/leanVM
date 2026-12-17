@@ -233,6 +233,116 @@ theorem engine_planted_le (o : Opening) (first : Level) (rest : List Level)
   exact ((hnd.subperm hsub).length_le.trans (List.length_map _).le).trans
     (length_leafSlots_le o.valid hlevels)
 
+/-! ## One opening -/
+
+/-- **The bad event of a run on `noteBase`** within `N` queries of `H`: its log and its planted
+trees are bad (`LogBad`). -/
+def NBad (N : Nat) (r : Unit × NState) : Prop :=
+  LogBad (r.2.1.2.2, r.2.2) ∧ (hashedOf r.2.1.2.2).length ≤ N
+
+theorem hashedOf_hashesOf (l : List Bytes) : hashedOf (hashesOf l) = l.reverse := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    simp only [hashesOf, List.reverse_cons, List.map_append] at ih ⊢
+    rw [hashedOf_append, ih]
+    rfl
+
+/-- A bad log of two groups is bad at the first, or at the second after the first's leaves. -/
+theorem logBad_split (g R : List (List Bytes)) (Q : List LazyEvent) (h : LogBad (Q, g ++ R)) :
+    LogBad (Q, g) ∨ LogBad (hashesOf g.flatten ++ Q, R) := by
+  obtain ⟨m, hm, hbad⟩ := logBad_attr [g, R] Q (by simpa using h)
+  rcases m with _ | _ | m
+  · exact .inl (by simpa [hashesOf] using hbad)
+  · exact .inr (by simpa using hbad)
+  · simp at hm
+
+theorem qRun_map {α β : Type} (f : α → β) (x : OracleComp LSpec α) :
+    qRun (f <$> x) = f <$> qRun x := by
+  rw [map_eq_bind_pure_comp, qRun_bind, map_eq_bind_pure_comp]
+  exact congrArg _ (funext fun a ↦ qRun_pure _)
+
+/-- **One opening, then a continuation**: bad with probability at most `hitBound N` at the
+opening, plus the continuation's bound after the opening's leaves as queries of `H`. -/
+theorem opening_bad_le (o : Opening) (first : Level) (rest : List Level)
+    (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :: rest))
+    (f : Option Proof → OracleComp LSpec Unit) (s : QState) (N : Nat) {ε : ℝ≥0∞}
+    (hf : ∀ p s', Pr{let r ← (nRun (f p)).run (s', [])}[NBad (N + 2 ^ 31) r] ≤ ε) :
+    Pr{let r ← (nRun (tailPre o first rest >>= f)).run (s, [])}[NBad N r] ≤ hitBound N + ε := by
+  set X := (nRun (tailPre o first rest)).run (s, [])
+  set Y : Option Proof × NState → ProbComp (Unit × NState) :=
+    fun p ↦ (nRun (f p.1)).run (p.2.1, [])
+  have hshift : ∀ (P : List LazyEvent) (T : List (List Bytes)) (s' : QState),
+      nShift P T (s', []) = ((s'.1, (s'.2.1, P ++ s'.2.2)), T) := fun _ _ _ ↦ by simp [nShift]
+  have hrun : (nRun (tailPre o first rest >>= f)).run (s, []) =
+      (fun pr ↦ (pr.2.1, nShift [] pr.1.2.2 pr.2.2)) <$>
+        (X >>= fun p ↦ (fun r ↦ (p, r)) <$> Y p) := by
+    rw [nRun_bind, StateT.run_bind, map_bind]
+    refine bind_congr fun p ↦ ?_
+    rw [Functor.map_map]
+    have := nRun_shift (f p.1) [] p.2.2 (p.2.1, [])
+    rw [hshift, List.nil_append] at this
+    exact this
+  rw [hrun, prEvent_map]
+  refine (prEvent_mono _ _ (fun pr ↦ (LogBad (pr.2.2.1.2.2, pr.1.2.2) ∧
+      (hashedOf pr.2.2.1.2.2).length ≤ N) ∨ (pr.1.2.2.flatten.Nodup ∧
+        LogBad (hashesOf pr.1.2.2.flatten ++ pr.2.2.1.2.2, pr.2.2.2) ∧
+          (hashedOf pr.2.2.1.2.2).length ≤ N)) fun pr h ↦ ?_).trans
+    ((prEvent_or_le _ _ _).trans (add_le_add ?_ ?_))
+  · obtain ⟨hbad, hN⟩ := h
+    simp only [nShift, List.nil_append] at hbad hN
+    by_cases hnd : pr.1.2.2.flatten.Nodup
+    · rcases logBad_split _ _ _ hbad with h1 | h2
+      · exact .inl ⟨h1, hN⟩
+      · exact .inr ⟨hnd, h2, hN⟩
+    · exact .inl ⟨.inr hnd, hN⟩
+  · -- at the opening: the engine's form
+    have hmap : (fun pr : (Option Proof × NState) × (Unit × NState) ↦
+        (pr.2.2.1.2.2, pr.1.2.2)) <$> (X >>= fun p ↦ (fun r ↦ (p, r)) <$> Y p) =
+        (X >>= fun p ↦ (fun z ↦ (z.2.2.2, p.2.2)) <$>
+          (qRun ((fun _ ↦ true) <$> f p.1)).run p.2.1) := by
+      simp only [map_bind, Functor.map_map, Y]
+      refine bind_congr fun p ↦ ?_
+      rw [qRun_map, StateT.run_map, Functor.map_map, ← nRun_quiet (f p.1) p.2.1 [],
+        Functor.map_map]
+    have h1 := prEvent_map (X >>= fun p ↦ (fun r ↦ (p, r)) <$> Y p)
+      (fun pr ↦ (pr.2.2.1.2.2, pr.1.2.2)) (fun out ↦ LogBad out ∧ (hashedOf out.1).length ≤ N)
+    rw [← h1, hmap]
+    refine (le_of_eq ((tail_engine_cont o first rest (fun p ↦ (fun _ ↦ true) <$> f p) s).prEvent_eq
+      _)).trans ?_
+    rw [prEvent_map]
+    exact engineTriple_bad_le o first rest N hlevels _ s
+  · -- after the opening: the continuation
+    refine prEvent_bind_le_of_forall_le_of_support _ _ _ fun p hp ↦ ?_
+    rw [prEvent_map]
+    by_cases hnd : p.2.2.flatten.Nodup
+    · have hle : p.2.2.flatten.length ≤ 2 ^ 31 := by
+        have hmem : (p.2.1.2.2, p.2.2) ∈ support (X >>= fun p ↦ (fun z ↦ (z.2.2.2, p.2.2)) <$>
+            (qRun ((fun _ ↦ true) <$> (pure () : OracleComp LSpec Unit))).run p.2.1) := by
+          rw [mem_support_bind_iff]
+          refine ⟨p, hp, ?_⟩
+          simp [qRun_pure]
+        have hmem' := (Set.ext_iff.mp (support_eq_of_evalDistEq (tail_engine_cont o first rest
+          (fun _ ↦ (fun _ ↦ true) <$> (pure () : OracleComp LSpec Unit)) s)) _).mp hmem
+        rw [support_map] at hmem'
+        obtain ⟨t, ht, heq⟩ := hmem'
+        have := engine_planted_le o first rest hlevels _ s t ht
+        rw [heq] at this
+        exact this hnd
+      refine (prEvent_mono _ _ (fun r ↦ NBad (N + 2 ^ 31)
+          (r.1, nShift (hashesOf p.2.2.flatten) [] r.2)) fun r h ↦ ?_).trans ?_
+      · obtain ⟨-, hbad, hN⟩ := h
+        dsimp only at hbad hN
+        refine ⟨by simpa [nShift] using hbad, ?_⟩
+        simp only [nShift, hashedOf_append, hashedOf_hashesOf, List.length_append,
+          List.length_reverse]
+        omega
+      · have h2 := prEvent_map (Y p) (fun r ↦ (r.1, nShift (hashesOf p.2.2.flatten) [] r.2))
+          (NBad (N + 2 ^ 31))
+        rw [← h2, ← nRun_shift, hshift]
+        exact hf _ _
+    · exact le_trans (le_of_eq (prEvent_eq_zero_of_forall_not _ _ fun r h ↦ hnd h.1)) zero_le
+
 /-! ## The queries of `H` -/
 
 /-- **The queries of `H` of the late world of an environment**, from handles: at most
