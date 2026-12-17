@@ -44,6 +44,7 @@ public import LeanVM.ZkMode.Extracted.Hide
 public import LeanVM.ZkMode.Extracted.MaskWeights
 public import LeanVM.ZkMode.Terms
 public import LeanVM.ZkMode.Extracted.Prepare
+public import LeanVM.ZkMode.Extracted.Products
 public import LeanVM.ZkMode.Extracted.Pad
 public import LeanVM.ZkMode.Extracted.Walk
 

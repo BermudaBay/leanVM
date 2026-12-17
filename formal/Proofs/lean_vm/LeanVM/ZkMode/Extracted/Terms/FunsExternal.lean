@@ -24,6 +24,12 @@ def primitives.field.gf2_64x3.F192.from_limbs (l : Array U64 3#usize) : Result p
 
 def primitives.field.gf2_64x3.F192.ZERO : Result primitives.field.gf2_64x3.F192 := ok 0
 
+def primitives.field.gf2_64x3.F192.ONE : Result primitives.field.gf2_64x3.F192 := ok 1
+
+def primitives.field.gf2_64x3.F192.Insts.CoreCloneClone.clone (x : primitives.field.gf2_64x3.F192) :
+    Result primitives.field.gf2_64x3.F192 :=
+  ok x
+
 def primitives.field.gf2_64x3.F192.Insts.CoreConvertFromF64.from (x : U64) :
     Result primitives.field.gf2_64x3.F192 :=
   ok (ofK ⟨⟨x.bv⟩⟩)
