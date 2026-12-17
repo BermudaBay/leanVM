@@ -56,6 +56,7 @@ LeanPcs.extraction_holds
 LeanPcs.Complete.completeness_holds
 LeanPcs.Zk.zeroKnowledge_holds
 LeanPcs.Zk.weightedZeroKnowledge_holds
+LeanPcs.Zk.envZeroKnowledge
 ZkMode.zeroKnowledge_of_good
 ZkMode.zeroKnowledge_at
 ZkMode.zeroKnowledge_of_bad_le

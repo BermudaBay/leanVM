@@ -280,9 +280,11 @@ noncomputable def lateLogged (env : EnvComp Bool) :
   (fun w ↦ (w.1.1, w.2.2)) <$> runL (lazyEnvGame true (fun _ ↦ realPick) env) σ₀ (∅, [])
 
 /-- **The bad event of the Merkle-lazy step is `M1` or `M2` of the late log, or fresh leaves
-hitting**: for at most `k` commitments and logs offering at most `G` guesses. -/
+hitting**: for at most `k` commitments and logs offering at most `G` guesses when their planted
+leaves are distinct. -/
 theorem envBad_le (env : EnvComp Bool) (k G : Nat) (hk : env.CommitsAtMost k)
-    (hG : ∀ w ∈ support (lateLogged env), (logGuesses w.2).length ≤ G) :
+    (hG : ∀ w ∈ support (lateLogged env), (w.2.flatMap LazyEvent.leaves).Nodup →
+      (logGuesses w.2).length ≤ G) :
     Pr{let r ← lazyEnvLogged false env}[EnvBad r] ≤
       Pr{let w ← lateLogged env}[M1 w.2 ∨ M2 w.2] + k * freshB (G + k * 2 ^ 31) := by
   have hd := lazyEqOn_lazyEnvGame coinFree_loggedBase env σ₀ (∅, [])
@@ -308,7 +310,8 @@ theorem envBad_le (env : EnvComp Bool) (k G : Nat) (hk : env.CommitsAtMost k)
       ((prefill_fresh_le w.1.1.2 _ hv).trans ?_)
     simp only [List.length_nil, Nat.zero_add] at hlen
     exact mul_le_mul' (by exact_mod_cast hlen) (freshB_mono (by
-      have : (logGuesses w.2.2).length ≤ G := hG _ hw'
+      have : (logGuesses w.2.2).length ≤ G :=
+        hG _ hw' (Classical.not_not.mp fun h ↦ hno (.inr h))
       have := Nat.mul_le_mul_right (2 ^ 31) hlen
       omega))
   · rw [lateLogged, prEvent_map]

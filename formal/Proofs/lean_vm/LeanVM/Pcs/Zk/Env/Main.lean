@@ -3,7 +3,7 @@ module
 public import LeanVM.Pcs.Zk.Env.Ideal
 public import LeanVM.Pcs.Zk.Env.Coins
 public import LeanVM.Pcs.Zk.Env.Merkle
-public import LeanVM.Pcs.Zk.Env.Late
+public import LeanVM.Pcs.Zk.Env.Opens
 public import LeanVM.Pcs.Zk.Main
 
 /-!
@@ -21,6 +21,9 @@ of the Merkle-lazy step (`EnvBad`):
 | `env_coins_commute` | `lazyEnvWorld false` | `lazyEnvWorld true (pickUpTo 0)` | `0` |
 | `env_words_untilBad`, `jBad_le` | `pickUpTo j` | `pickUpTo (j + 1)`, `j < k` | `(Q + k 2^35) / 2^189` each |
 | `idealEnv_eq` | `pickUpTo k` | the ideal world | `0` |
+
+`envBad_bound` gives `εM = k (4 Q + k 2^37 + 2^32) / 2^801` (`Env/Opens.lean`), and
+`envZeroKnowledge` proves `EnvZeroKnowledge`.
 -/
 
 @[expose] public section
@@ -107,6 +110,31 @@ theorem wordsError_eq (N : Nat) :
   push_cast
   rfl
 
+/-! ## The Merkle-lazy step's bad event -/
+
+/-- **The Merkle-lazy step's bad event is rare**: at most `k (4 Q + k 2^37 + 2^32) / 2^801` for at
+most `Q` calls of `π` and `π⁻¹` and `k` commitments: `M1` or `M2` of the late log
+(`late_bad_le`), or fresh leaves hitting its at most `Q + k 2^34 + k 2^31` guesses
+(`envBad_le`, `late_guesses_le`). -/
+theorem envBad_bound (env : EnvComp Bool) (Q k : Nat) (hQ : env.CallsAtMost Q)
+    (hk : env.CommitsAtMost k) :
+    Pr{let r ← lazyEnvLogged false env}[EnvBad r] ≤
+      ENNReal.ofReal (((k * (4 * Q + k * 2 ^ 37 + 2 ^ 32) / 2 ^ 801 : Rat)) : ℝ) := by
+  set N := Q + k * 2 ^ 34 + k * 2 ^ 31
+  refine (envBad_le env k N hk (late_guesses_le env Q k hQ hk)).trans ?_
+  refine (add_le_add_left (late_bad_le env Q k hQ hk) _).trans ?_
+  rw [hitBound, freshB, natCast_mul_leafBound, ← ENNReal.ofReal_add (by positivity)
+    (by positivity), ← ENNReal.ofReal_natCast k, ← ENNReal.ofReal_mul (by positivity),
+    ← ENNReal.ofReal_mul (by positivity), ← ENNReal.ofReal_add (by positivity) (by positivity)]
+  refine ENNReal.ofReal_le_ofReal ?_
+  simp only [N]
+  push_cast
+  have hk0 : (0 : ℝ) ≤ k := Nat.cast_nonneg k
+  have hQ0 : (0 : ℝ) ≤ Q := Nat.cast_nonneg Q
+  rw [show (2 : ℝ) ^ 832 = 2 ^ 31 * 2 ^ 801 by rw [← pow_add]]
+  field_simp
+  nlinarith [mul_nonneg hk0 hk0, mul_nonneg hk0 hQ0]
+
 /-! ## Lemma Z inside an environment -/
 
 /-- **Lemma Z inside an environment, from the Merkle-lazy step's bad event**: for an environment
@@ -144,6 +172,49 @@ theorem envClose_of_merkle (env : EnvComp Bool) (Q k : Nat) (hQ : env.CallsAtMos
     natCast_mul_ofReal k] at hw1 hw2
   exact assemble (Rpm.Pr_nonneg _ _) (Rpm.Pr_nonneg _ _) (by positivity) hεM (by positivity)
     h1 ⟨hm1.trans (add_le_add le_rfl hM), hm2.trans (add_le_add le_rfl hM)⟩ ⟨hw1, hw2⟩ le_rfl
+
+/-- The Merkle-lazy step's error is within the words' step's. -/
+theorem merkleError_le (Q k : Nat) :
+    (k * (4 * Q + k * 2 ^ 37 + 2 ^ 32) / 2 ^ 801 : Rat) ≤
+      k * (((Q + k * 2 ^ 35 : ℕ) : Rat) / 2 ^ 189) := by
+  rcases Nat.eq_zero_or_pos k with rfl | hk1
+  · simp
+  have hk1' : (1 : Rat) ≤ k := by exact_mod_cast hk1
+  have hQ0 : (0 : Rat) ≤ Q := Nat.cast_nonneg Q
+  rw [mul_div_assoc]
+  refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+  rw [div_le_div_iff₀ (by positivity) (by positivity),
+    show (2 : Rat) ^ 801 = 2 ^ 612 * 2 ^ 189 by rw [← pow_add]]
+  have h38 : (2 : Rat) ^ 38 ≤ 2 ^ 612 := pow_le_pow_right₀ (by norm_num) (by norm_num)
+  generalize (2 : Rat) ^ 612 = c at h38 ⊢
+  have hd : (0 : Rat) ≤ 2 ^ 189 := by positivity
+  generalize (2 : Rat) ^ 189 = d at hd ⊢
+  push_cast
+  have hpos : (0 : Rat) ≤ Q + k * 2 ^ 35 := by positivity
+  have key : 4 * (Q : Rat) + k * 2 ^ 37 + 2 ^ 32 ≤ (Q + k * 2 ^ 35) * c := by
+    nlinarith [mul_le_mul_of_nonneg_left h38 hpos]
+  calc (4 * (Q : Rat) + k * 2 ^ 37 + 2 ^ 32) * d ≤ ((Q + k * 2 ^ 35) * c) * d :=
+        mul_le_mul_of_nonneg_right key hd
+    _ = (Q + k * 2 ^ 35) * (c * d) := by ring
+
+/-- **Lemma Z inside an environment**: for every environment of at most `Q` calls of `π` and `π⁻¹`
+and at most `k` commitments, the real and ideal worlds output `true` with probabilities within
+`(Q + k 2^34)² / 2^508 + k (Q + k 2^35) / 2^188`, both ways. -/
+theorem envZeroKnowledge : EnvZeroKnowledge := by
+  intro env Q k hQ hk
+  have h := envClose_of_merkle env Q k hQ hk (by positivity) (envBad_bound env Q k hQ hk)
+  have hb : ((Q + k * 2 ^ 34 : ℕ) : Rat) ^ 2 / 2 ^ 508 +
+      ((k * (4 * Q + k * 2 ^ 37 + 2 ^ 32) / 2 ^ 801 : Rat) +
+        k * (((Q + k * 2 ^ 35 : ℕ) : Rat) / 2 ^ 189)) ≤ envZeroKnowledgeBound Q k := by
+    have := merkleError_le Q k
+    have e : (k : Rat) * (((Q + k * 2 ^ 35 : ℕ) : Rat) / 2 ^ 188) =
+        2 * (k * (((Q + k * 2 ^ 35 : ℕ) : Rat) / 2 ^ 189)) := by ring
+    unfold envZeroKnowledgeBound
+    rw [e]
+    generalize (k * (4 * Q + k * 2 ^ 37 + 2 ^ 32) / 2 ^ 801 : Rat) = A at this ⊢
+    generalize ((Q + k * 2 ^ 34 : ℕ) : Rat) ^ 2 / 2 ^ 508 = B
+    linarith
+  exact ⟨h.1.trans hb, h.2.trans hb⟩
 
 end LeanPcs.Zk
 
