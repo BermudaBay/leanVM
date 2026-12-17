@@ -32,6 +32,7 @@ public import LeanVM.Pcs.Complete.Theorem
 public import LeanVM.Pcs.Zk.Main
 public import LeanVM.Pcs.Zk.Env
 public import LeanVM.ZkMode.Hybrid
+public import LeanVM.ZkMode.Accept
 public import LeanVM.ZkMode.Adaptive
 public import LeanVM.ZkMode.Rec
 public import LeanVM.ZkMode.Extracted.Rec
@@ -252,5 +253,17 @@ info: 'ZkMode.zeroKnowledge_holds' depends on axioms: [propext, Classical.choice
 -/
 #guard_msgs in
 #print axioms ZkMode.zeroKnowledge_holds
+
+/--
+info: 'ZkMode.record_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.record_holds
+
+/--
+info: 'ZkMode.FsSecret.valid_of_accepts' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.FsSecret.valid_of_accepts
 
 end
