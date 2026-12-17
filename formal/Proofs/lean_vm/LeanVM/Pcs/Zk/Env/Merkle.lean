@@ -9,7 +9,7 @@ public import LeanVM.Pcs.Zk.Steps.MerkleUntilBad
 `envCoupled_game`: the real world of an environment in the random-oracle model and its Merkle-lazy
 world, the coins of `commit` drawn there, are coupled: the same bit, unless the log is bad with the
 leaves of level `0` of the live handles planted (`pendingS`). A step at a time, from handles
-related (`Inv`): a call of the model is the same on both sides (`Coupled.ofZ`), a commitment
+related (`MInv`): a call of the model is the same on both sides (`Coupled.ofZ`), a commitment
 plants the tree of level `0` beside the tree built (`Coupled.plantFirstTree`), and an opening is
 the Merkle-lazy opening beside the honest one (`Coupled.prove`), the other handles' leaves pending.
 -/
@@ -123,7 +123,7 @@ theorem SlotRel.mono {c c' : RomCache} (hc : c ≤ c') {h : RealHandle} {x : Laz
 
 /-- **The states related**: the handles, a pair at a time, and the caches with the pending leaves
 planted. -/
-def Inv (hs : List RealHandle) (S : List LazySlot) (c : RomCache)
+def MInv (hs : List RealHandle) (S : List LazySlot) (c : RomCache)
     (s : RomCache × List LazyEvent) : Prop :=
   List.Forall₂ (SlotRel c) hs S ∧ CacheRel (pendingS S) c s
 
@@ -142,9 +142,9 @@ theorem forall₂_snoc {c : RomCache} {hs : List RealHandle} {S : List LazySlot}
 related, or the log bad with the pending leaves of the Merkle-lazy world's last handles. -/
 def EnvCoupled {α : Type} (X : OracleComp LSpec (α × List RealHandle))
     (Y : OracleComp LSpec (α × List LazySlot)) (hs : List RealHandle) (S : List LazySlot) : Prop :=
-  ∀ σ c s, Inv hs S c s → RelTriple (runR X σ c) (runL Y σ s) fun z w ↦
+  ∀ σ c s, MInv hs S c s → RelTriple (runR X σ c) (runL Y σ s) fun z w ↦
     BadX (pendingS w.1.1.2) w.2.2 ∨
-      (z.1.2 = w.1.2 ∧ z.1.1.1 = w.1.1.1 ∧ Inv z.1.1.2 w.1.1.2 z.2 w.2)
+      (z.1.2 = w.1.2 ∧ z.1.1.1 = w.1.1.1 ∧ MInv z.1.1.2 w.1.1.2 z.2 w.2)
 
 /-- **A run of the Merkle-lazy world keeps a bad log bad**, with the pending leaves of its last
 handles. -/
@@ -202,8 +202,8 @@ theorem envCoupled_base (q : Rpm.Query) (hs : List RealHandle) (S : List LazySlo
 theorem envCoupled_of_coupled {α : Type} {X : OracleComp LSpec (α × List RealHandle)}
     {Y : OracleComp LSpec (α × List LazySlot)} {hs : List RealHandle} {S : List LazySlot}
     (e : List Bytes) {pre : RomCache → RomCache × List LazyEvent → Prop}
-    (hpre : ∀ c s, Inv hs S c s → pre c s)
-    (h : Coupled e X Y pre fun a b c s ↦ a.1 = b.1 ∧ Inv a.2 b.2 c s)
+    (hpre : ∀ c s, MInv hs S c s → pre c s)
+    (h : Coupled e X Y pre fun a b c s ↦ a.1 = b.1 ∧ MInv a.2 b.2 c s)
     (he : ∀ y ∈ support Y, e.Perm (pendingS y.2)) : EnvCoupled X Y hs S := by
   intro σ c s hinv
   refine relTriple_post_mono (relTriple_support (h σ c s (hpre c s hinv))) fun z w h ↦ ?_
@@ -222,7 +222,7 @@ theorem envCoupled_coins_bind {α γ : Type} (cn : Rpm.Coins γ) {hs : List Real
       hs S := by
   intro σ c s hinv
   rw [runR_bind, runL_bind]
-  refine relTriple_bind (Coupled.coins cn (pendingS S) (Inv hs S) σ c s hinv) fun z w h ↦ ?_
+  refine relTriple_bind (Coupled.coins cn (pendingS S) (MInv hs S) σ c s hinv) fun z w h ↦ ?_
   rcases h with hb | ⟨hσ, hrr, hr, hinv'⟩
   · exact relTriple_of_bad fun w' hw' ↦ hb.mono (hgrow _ _ (runL_output_mem _ _ _ w' hw'))
       (runL_log_prefix _ _ _ w' hw')
@@ -532,7 +532,7 @@ theorem env_merkle_untilBad (env : EnvComp Bool) :
   have hhyb : lazyEnvWorld false (fun _ ↦ realPick) env = (fun z ↦ z.1.1) <$> runR L σ₀ ∅ := by
     simp [lazyEnvWorld, runRom, runR, StateT.run'_eq, hσ₀, hL]
   have hlog : lazyEnvLogged false env = (fun w ↦ (w.1.1, w.2.2)) <$> runL L σ₀ (∅, []) := rfl
-  have hinv : Inv [] [] ∅ (∅, []) := ⟨List.Forall₂.nil, cacheRel_empty⟩
+  have hinv : MInv [] [] ∅ (∅, []) := ⟨List.Forall₂.nil, cacheRel_empty⟩
   have hcoupled : RelTriple (runR R σ₀ ∅) (runL L σ₀ (∅, []))
       fun z w ↦ EnvBad (w.1.1, w.2.2) ∨ z.1.1.1 = w.1.1.1 :=
     relTriple_post_mono (envCoupled_interp env [] [] σ₀ ∅ (∅, []) hinv)

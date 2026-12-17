@@ -115,7 +115,7 @@ theorem toProbComp_commit (world : SimWorld) (shape : Shape) :
   Rpm.Coins.toProbComp_ofProbComp _
 
 /-- The model's call. -/
-theorem step_base (q : Rpm.Query) (s : List LazySlot × SimWorld) :
+theorem idealStep_base (q : Rpm.Query) (s : List LazySlot × SimWorld) :
     (fun r ↦ (r.1, idealState r.2)) <$>
         (flatW (lazyAnswer lazyOps true (fun _ ↦ fakePick) (.base q))).run s =
       (Rpm.liftState (idealAnswer (.base q))).run (idealState s) := by
@@ -127,7 +127,7 @@ theorem step_base (q : Rpm.Query) (s : List LazySlot × SimWorld) :
   rfl
 
 /-- The commitment. -/
-theorem step_commit (shape : Shape) (words : Vector K (2 ^ shape.n))
+theorem idealStep_commit (shape : Shape) (words : Vector K (2 ^ shape.n))
     (s : List LazySlot × SimWorld) :
     (fun r ↦ (r.1, idealState r.2)) <$>
         (flatW (lazyAnswer lazyOps true (fun _ ↦ fakePick) (.commit shape words))).run s =
@@ -144,7 +144,7 @@ theorem step_commit (shape : Shape) (words : Vector K (2 ^ shape.n))
     rfl
 
 /-- The opening. -/
-theorem step_prove (handle n : Nat) (ask : Ask n) (s : List LazySlot × SimWorld) :
+theorem idealStep_prove (handle n : Nat) (ask : Ask n) (s : List LazySlot × SimWorld) :
     (fun r ↦ (r.1, idealState r.2)) <$>
         (flatW (lazyAnswer lazyOps true (fun _ ↦ fakePick) (.prove handle n ask))).run s =
       (Rpm.liftState (idealAnswer (.prove handle n ask))).run (idealState s) := by
@@ -179,9 +179,9 @@ theorem idealEnv_eq (env : EnvComp Bool) :
       (flatW (lazyAnswer lazyOps true (fun _ ↦ fakePick) q)).run s =
         (Rpm.liftState (idealAnswer q)).run (idealState s) := by
     rintro (q | ⟨shape, words⟩ | ⟨handle, n, ask⟩) s
-    · exact step_base q s
-    · exact step_commit shape words s
-    · exact step_prove handle n ask s
+    · exact idealStep_base q s
+    · exact idealStep_commit shape words s
+    · exact idealStep_prove handle n ask s
   have hmap := interp_run_map idealState _ _ hstep env ([], SimWorld.start)
   rw [← Rpm.Free.map_interp _ (fun x ↦ flatW x) flatW_pure flatW_bind,
     ← Rpm.Free.map_interp _ (fun x ↦ Rpm.liftState x) Rpm.liftState_pure Rpm.liftState_bind]
