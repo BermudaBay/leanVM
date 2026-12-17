@@ -156,3 +156,48 @@ impl ProverState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Test vectors for the extraction's differential check (`formal/Proofs/lean_vm/scripts/aeneas/diff.sh`): `pad`
+    /// on random keys and scalars, hiding or not. Written to `$AENEAS_DIFF_DIR/pads.txt`; run with `--ignored`.
+    #[test]
+    #[ignore]
+    fn aeneas_vectors() {
+        use std::fmt::Write;
+        let Some(dir) = std::env::var_os("AENEAS_DIFF_DIR") else {
+            return;
+        };
+        let put = |s: &mut String, v: &[F192]| {
+            write!(s, " {}", v.len()).unwrap();
+            v.iter()
+                .for_each(|x| x.to_limbs().iter().for_each(|l| write!(s, " {l}").unwrap()));
+        };
+        let mut seed = 0xA5A5_5A5A_1234_5678u64;
+        let mut e = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            F192::from_limbs([seed, seed.rotate_left(21), seed.rotate_left(43)])
+        };
+        let mut text = String::new();
+        for case in 0..12 {
+            let keys: Vec<F192> = (0..case + 1).map(|_| e()).collect();
+            let xs: Vec<F192> = (0..case + 1).map(|_| e()).collect();
+            let mut pads = Pads {
+                keys: keys.clone(),
+                next: 0,
+                hiding: case % 3 != 0,
+            };
+            let sent: Vec<F192> = xs.iter().map(|&x| pads.pad(x)).collect();
+            let mut line = String::from("pad");
+            put(&mut line, &keys);
+            write!(line, " {}", pads.hiding as u8).unwrap();
+            put(&mut line, &xs);
+            line.push_str(" |");
+            put(&mut line, &sent);
+            writeln!(text, "{line}").unwrap();
+        }
+        std::fs::write(std::path::Path::new(&dir).join("pads.txt"), text).unwrap();
+    }
+}

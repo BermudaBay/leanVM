@@ -245,4 +245,77 @@ mod tests {
             assert_eq!(dot(&mask_claim.weight, &mask) == mask_claim.value, wrong.is_none());
         }
     }
+
+    /// Test vectors for the extraction's differential check (`formal/Proofs/lean_vm/scripts/aeneas/diff.sh`): outer
+    /// proofs as `verify` reads them, the scalars it reads and the challenges it draws, in its order (the sponge is not
+    /// extracted), and its claims; one proof cut short. Written to `$AENEAS_DIFF_DIR/spartan.txt`; run with `--ignored`.
+    #[test]
+    #[ignore]
+    fn aeneas_vectors() {
+        use std::fmt::Write;
+        let Some(dir) = std::env::var_os("AENEAS_DIFF_DIR") else {
+            return;
+        };
+        let put = |s: &mut String, x: E| (0..3).for_each(|i| write!(s, " {}", x.limb(i).0).unwrap());
+        let put_v = |s: &mut String, v: &[E]| {
+            write!(s, " {}", v.len()).unwrap();
+            v.iter().for_each(|&x| put(s, x));
+        };
+        let mut next = random_e(0xAE5);
+        let mut text = String::new();
+        for (n, cut) in [
+            (2, false),
+            (3, false),
+            (5, false),
+            (5, true),
+            (9, false),
+            (64, false),
+            (300, false),
+        ] {
+            let a: Vec<E> = (0..n).map(|_| next()).collect();
+            let b: Vec<E> = (0..n).map(|_| next()).collect();
+            let c: Vec<E> = a
+                .iter()
+                .zip(&b)
+                .map(|(&x, &y)| x * y + if n == 9 { E::ONE } else { E::ZERO })
+                .collect();
+            let mask: Vec<E> = (0..mask_len(log_rows(n))).map(|_| next()).collect();
+            let mut writer = Writer::new();
+            prove(&mut writer, [a, b, c], &mask);
+            if cut {
+                writer.proof.truncate(writer.proof.len() - 24);
+            }
+            let open = || Transcript::new(&writer.proof, Digest([1; 32]), Digest([2; 32]), true);
+            let l = log_rows(n);
+            let (mut tr, mut sent) = (open(), Vec::new());
+            let mut coins = tr.samples(l);
+            sent.extend(tr.next_scalar());
+            coins.push(tr.sample());
+            for _ in 0..l {
+                sent.extend(tr.next_scalar());
+                sent.extend(tr.next_scalar());
+                coins.push(tr.sample());
+            }
+            (0..3).for_each(|_| sent.extend(tr.next_scalar()));
+            coins.push(tr.sample());
+            let mut line = format!("spartan {n}");
+            put_v(&mut line, &sent);
+            put_v(&mut line, &coins);
+            line.push_str(" |");
+            match verify(&mut open(), n) {
+                Ok((rows, mask)) => {
+                    line.push_str(" 1");
+                    put_v(&mut line, &rows.point);
+                    put(&mut line, rows.gamma);
+                    put(&mut line, rows.value);
+                    put_v(&mut line, &mask.weight);
+                    put(&mut line, mask.value);
+                }
+                Err(_) => line.push_str(" 0"),
+            }
+            text.push_str(&line);
+            text.push('\n');
+        }
+        std::fs::write(std::path::Path::new(&dir).join("spartan.txt"), text).unwrap();
+    }
 }

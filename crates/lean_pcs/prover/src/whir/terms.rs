@@ -362,7 +362,7 @@ pub(super) fn term_rounds(
 #[cfg(test)]
 mod tests {
     use lean_pcs_verifier::verify_weighted_at_rate;
-    use rand::{SeedableRng, rngs::StdRng};
+    use rand::{Rng, SeedableRng, rngs::StdRng};
     use verifier::multilinear_eval;
 
     use super::*;
@@ -394,6 +394,129 @@ mod tests {
                 evaluate_lanes_seq(&words, &point, fold)
             );
         }
+    }
+
+    /// Seeded random cases (no proptest in the tree) at random sizes, each side of the parallel thresholds:
+    /// `ring_sums`' chunks of `2^10` cells (empty, one, partial and several chunks), `eq_table`'s `EQ_PAR_LEN = 2^16`
+    /// (lengths up to 17), `evaluate_lanes`' folds 3 to 6 and up to `2^12` cells. Formal side: the Lean hypotheses
+    /// `RingSumsTwin`, `EqTableTwin`, `EvaluateLanesTwin`.
+    #[test]
+    fn twins_agree_on_random_sizes() {
+        let mut rng = StdRng::seed_from_u64(0x7714);
+        let element = |rng: &mut StdRng| match rng.random_range(0..8) {
+            0 => F192::ZERO,
+            1 => F192::ONE,
+            _ => F192::uniform(rng),
+        };
+        for _ in 0..24 {
+            let lanes = [1, 2, 3, 8, 16][rng.random_range(0..5)];
+            let cells = [0, 1, 1023, 1024, 1025, 2048, 3 * 1024 + 7, rng.random_range(0..4096)][rng.random_range(0..8)];
+            let first = rng.random_range(0..8);
+            let words: Vec<F64> = (0..(first + cells) * lanes).map(|_| F64::uniform(&mut rng)).collect();
+            let b: Vec<F192> = (0..cells).map(|_| element(&mut rng)).collect();
+            assert_eq!(
+                ring_sums(&words, first, &b, lanes),
+                ring_sums_seq(&words, first, &b, lanes)
+            );
+        }
+        let lens: Vec<usize> = (0..=17).chain((0..8).map(|_| rng.random_range(0..=17))).collect();
+        for len in lens {
+            let r: Vec<F192> = (0..len).map(|_| element(&mut rng)).collect();
+            assert_eq!(eq_table(&r), eq_table_seq(&r), "eq_table, {len} variables");
+        }
+        for _ in 0..16 {
+            let fold = rng.random_range(3..=6);
+            let n = fold + rng.random_range(0..=12);
+            let words: Vec<F64> = (0..1 << n).map(|_| F64::uniform(&mut rng)).collect();
+            let point: Vec<F192> = (0..n).map(|_| element(&mut rng)).collect();
+            assert_eq!(
+                crate::evaluate_lanes(&words, &point, fold).0,
+                evaluate_lanes_seq(&words, &point, fold),
+                "evaluate_lanes, n = {n}, fold = {fold}"
+            );
+        }
+    }
+
+    /// Test vectors for the extraction's differential check (`formal/Proofs/lean_vm/scripts/aeneas/diff.sh`): the
+    /// production (parallel) `eq_table`, `ring_sums`, `evaluate_lanes` and `apply`, which the Lean side compares with
+    /// the extracted sequential twins, and `value`. Written to `$AENEAS_DIFF_DIR/terms.txt`; run with `--ignored`.
+    #[test]
+    #[ignore]
+    fn aeneas_vectors() {
+        use std::fmt::Write;
+        let Some(dir) = std::env::var_os("AENEAS_DIFF_DIR") else {
+            return;
+        };
+        let put = |s: &mut String, v: &[F192]| {
+            write!(s, " {}", v.len()).unwrap();
+            v.iter()
+                .for_each(|x| x.to_limbs().iter().for_each(|l| write!(s, " {l}").unwrap()));
+        };
+        let put_w = |s: &mut String, v: &[F64]| {
+            write!(s, " {}", v.len()).unwrap();
+            v.iter().for_each(|w| write!(s, " {}", w.0).unwrap());
+        };
+        let mut rng = StdRng::seed_from_u64(0xAE7);
+        let mut text = String::new();
+        for len in [0, 1, 2, 5, 9] {
+            let r: Vec<F192> = (0..len).map(|_| F192::uniform(&mut rng)).collect();
+            let mut line = String::from("eq_table");
+            put(&mut line, &r);
+            line.push_str(" |");
+            put(&mut line, &eq_table(&r));
+            writeln!(text, "{line}").unwrap();
+        }
+        for (lanes, cells, first) in [(1, 3, 0), (2, 5, 1), (8, 17, 3), (1, 1025, 2)] {
+            let words: Vec<F64> = (0..(first + cells) * lanes).map(|_| F64::uniform(&mut rng)).collect();
+            let b: Vec<F192> = (0..cells).map(|_| F192::uniform(&mut rng)).collect();
+            let mut line = String::from("ring_sums");
+            put_w(&mut line, &words);
+            write!(line, " {first}").unwrap();
+            put(&mut line, &b);
+            write!(line, " {lanes} |").unwrap();
+            let sums = ring_sums(&words, first, &b, lanes);
+            write!(line, " {}", sums.len()).unwrap();
+            sums.iter().for_each(|x| write!(line, " {x}").unwrap());
+            writeln!(text, "{line}").unwrap();
+        }
+        for (n, fold) in [(3, 3), (5, 3), (8, 4), (10, 3)] {
+            let words: Vec<F64> = (0..1 << n).map(|_| F64::uniform(&mut rng)).collect();
+            let point: Vec<F192> = (0..n).map(|_| F192::uniform(&mut rng)).collect();
+            let mut line = String::from("evaluate_lanes");
+            put_w(&mut line, &words);
+            put(&mut line, &point);
+            write!(line, " {fold} |").unwrap();
+            put(&mut line, &crate::evaluate_lanes(&words, &point, fold).0);
+            writeln!(text, "{line}").unwrap();
+        }
+        for _ in 0..4 {
+            let phi: Box<[F192; 192]> = Box::new(std::array::from_fn(|_| F192::uniform(&mut rng)));
+            let x = F192::uniform(&mut rng);
+            let mut line = String::from("apply");
+            put(&mut line, &phi[..]);
+            put(&mut line, &[x]);
+            line.push_str(" |");
+            put(&mut line, &[apply(&phi, x)]);
+            writeln!(text, "{line}").unwrap();
+        }
+        for products in [0, 1, 3] {
+            let lens: Vec<usize> = (0..products).map(|p| 1 + 3 * p).collect();
+            let random = |rng: &mut StdRng| -> Vec<Vec<F192>> {
+                lens.iter()
+                    .map(|&l| (0..l).map(|_| F192::uniform(rng)).collect())
+                    .collect()
+            };
+            let (w, v) = (random(&mut rng), random(&mut rng));
+            let mut line = String::from("value");
+            for set in [&w, &v] {
+                write!(line, " {}", set.len()).unwrap();
+                set.iter().for_each(|x| put(&mut line, x));
+            }
+            line.push_str(" |");
+            put(&mut line, &[value(&w, &v)]);
+            writeln!(text, "{line}").unwrap();
+        }
+        std::fs::write(std::path::Path::new(&dir).join("terms.txt"), text).unwrap();
     }
 
     #[test]

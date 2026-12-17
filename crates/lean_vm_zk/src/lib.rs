@@ -169,4 +169,51 @@ mod tests {
         let scaled: Vec<E> = three[0].iter().map(|&e| e * E::new(5, 0, 0)).collect();
         assert!(!masks_full_rank(&[three[0].clone(), scaled]));
     }
+
+    /// Test vectors for the extraction's differential check (`formal/Proofs/lean_vm/scripts/aeneas/diff.sh`):
+    /// `masks_hide` on random stacks and key weights, some short or degenerate (a weight in `K`, a `K`-multiple, a
+    /// zero), and `claim_mask_weights`. Written to `$AENEAS_DIFF_DIR/zk.txt`; run with `--ignored`.
+    #[test]
+    #[ignore]
+    fn aeneas_vectors() {
+        use std::fmt::Write;
+        let Some(dir) = std::env::var_os("AENEAS_DIFF_DIR") else {
+            return;
+        };
+        let put = |s: &mut String, x: E| (0..3).for_each(|i| write!(s, " {}", x.limb(i).0).unwrap());
+        let put_v = |s: &mut String, v: &[E]| {
+            write!(s, " {}", v.len()).unwrap();
+            v.iter().for_each(|&x| put(s, x));
+        };
+        let mut stream = ZkStream::new([9; 32]);
+        let mut text = String::new();
+        for case in 0..40usize {
+            let mut random = |n: usize| (0..n).map(|_| stream.next_e()).collect::<Vec<E>>();
+            let width = [MASK_WORDS, MASK_WORDS, 8, 9, 3, 6][case % 6];
+            let mut stack: Vec<Vec<E>> = (0..3).map(|_| random(width)).collect();
+            let mut key: Vec<Vec<E>> = (0..2).map(|_| random(width.min(6 + case % 4))).collect();
+            match case / 6 % 4 {
+                1 => stack[1] = stack[0].iter().map(|&e| e * E::new(3, 0, 0)).collect(),
+                2 => key[0] = key[0].iter().map(|e| E::new(e.c0, 0, 0)).collect(),
+                3 => stack[2] = vec![E::ZERO; width],
+                _ => {}
+            }
+            let mut line = String::from("hide");
+            for set in [&stack, &key] {
+                write!(line, " {}", set.len()).unwrap();
+                set.iter().for_each(|w| put_v(&mut line, w));
+            }
+            writeln!(line, " | {}", masks_hide(&stack, &key) as u8).unwrap();
+            text.push_str(&line);
+            let (scale, p) = (random(1)[0], random(case % 7));
+            let mut line = String::from("claim_weights");
+            put(&mut line, scale);
+            put_v(&mut line, &p);
+            line.push_str(" |");
+            put_v(&mut line, &claim_mask_weights(scale, &p));
+            text.push_str(&line);
+            text.push('\n');
+        }
+        std::fs::write(std::path::Path::new(&dir).join("zk.txt"), text).unwrap();
+    }
 }

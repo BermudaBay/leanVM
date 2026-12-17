@@ -440,4 +440,142 @@ mod tests {
             + constant;
         assert_eq!(direct, via_keys);
     }
+
+    /// Test vectors for the extraction's differential check (`formal/Proofs/lean_vm/scripts/aeneas/diff.sh`): random
+    /// walks of a prover's recorder, one call into it each, and what the record holds after (rows, node values,
+    /// auxiliary values, a pull-back). Written to `$AENEAS_DIFF_DIR/record.txt`; run with `--ignored`.
+    #[test]
+    #[ignore]
+    fn aeneas_vectors() {
+        use std::fmt::Write;
+        let Some(dir) = std::env::var_os("AENEAS_DIFF_DIR") else {
+            return;
+        };
+        fn put(s: &mut String, x: E) {
+            (0..3).for_each(|i| write!(s, " {}", x.limb(i).0).unwrap());
+        }
+        fn put_sym(s: &mut String, x: Sym) {
+            match x {
+                Sym::Const(c) => {
+                    s.push_str(" 0");
+                    put(s, c)
+                }
+                Sym::Node(n) => write!(s, " 1 {n}").unwrap(),
+            }
+        }
+        struct X(u64);
+        impl X {
+            fn u(&mut self) -> u64 {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                self.0
+            }
+            fn e(&mut self) -> E {
+                E::new(self.u(), self.u(), self.u())
+            }
+            /// A constant (`0`, `1` or `2` often, to meet `require_eq`'s other side) or a reference.
+            fn operand(&mut self) -> (u64, u64, E) {
+                match self.u() % 4 {
+                    0 => (0, self.u(), E::new(self.u() % 3, 0, 0)),
+                    _ => (1, self.u(), E::ZERO),
+                }
+            }
+        }
+        let mut x = X(0x9E37_79B9_7F4A_7C15);
+        let mut text = String::new();
+        for case in 0..32u64 {
+            let n_hidden = 1 + (case % 4) as usize;
+            let keys = Keys {
+                hidden: (0..n_hidden).map(|_| x.e()).collect(),
+                aux: (0..64).map(|_| x.e()).collect(),
+            };
+            let mut line = String::from("record");
+            write!(line, " {n_hidden}").unwrap();
+            keys.hidden.iter().chain(&keys.aux).for_each(|&k| put(&mut line, k));
+            let n_ops = 4 + (x.u() % 28) as usize;
+            let ops: Vec<_> = (0..n_ops)
+                .map(|_| (x.u() % 6, x.operand(), x.operand(), x.e()))
+                .collect();
+            let (env, recorder) = record(false, Some(keys.clone()), || {
+                let mut env: Vec<Sym> = Vec::new();
+                let mut log = String::new();
+                for &(kind, a, b, v) in &ops {
+                    let read = |o: (u64, u64, E), log: &mut String| {
+                        if o.0 == 1 && !env.is_empty() {
+                            let i = (o.1 % env.len() as u64) as usize;
+                            write!(log, " 1 {i}").unwrap();
+                            env[i]
+                        } else {
+                            log.push_str(" 0");
+                            put(log, o.2);
+                            Sym::Const(o.2)
+                        }
+                    };
+                    let hidden_read = with(|r| r.hidden);
+                    if kind == 0 || env.is_empty() {
+                        if hidden_read < n_hidden {
+                            write!(log, " 0").unwrap();
+                            put(&mut log, v);
+                            env.push(hidden(v, hidden_read));
+                        }
+                        continue;
+                    }
+                    log.push_str(&format!(" {kind}"));
+                    let a = read(a, &mut log);
+                    match kind {
+                        1 => {
+                            let b = read(b, &mut log);
+                            env.push(a + b)
+                        }
+                        2 => {
+                            put(&mut log, v);
+                            env.push(a * v)
+                        }
+                        3 => {
+                            let b = read(b, &mut log);
+                            env.push(a * b)
+                        }
+                        4 => {
+                            let b = read(b, &mut log);
+                            let ok = require_eq(a, b, VerifierError::BytecodeValue).is_ok();
+                            write!(log, " {}", ok as u8).unwrap();
+                        }
+                        _ => {
+                            let ok = require_nonzero(a, VerifierError::BusCountZero).is_ok();
+                            write!(log, " {}", ok as u8).unwrap();
+                        }
+                    }
+                }
+                (env, log)
+            });
+            let (env, log) = env;
+            write!(line, " {}{log} |", log.split_whitespace().count()).unwrap();
+            let weights: Vec<E> = (0..recorder.n_nodes()).map(|_| x.e()).collect();
+            write!(line, " {}", weights.len()).unwrap();
+            weights.iter().for_each(|&w| put(&mut line, w));
+            line.push_str(" |");
+            write!(line, " {} {}", recorder.hidden(), recorder.rows().len()).unwrap();
+            for row in recorder.rows() {
+                row.iter().for_each(|&x| put_sym(&mut line, x));
+            }
+            write!(line, " {}", env.len()).unwrap();
+            for &x in &env {
+                put_sym(&mut line, x);
+                put(&mut line, recorder.evaluate(x));
+            }
+            let aux = recorder.aux_values();
+            write!(line, " {}", aux.len()).unwrap();
+            aux.iter().for_each(|&x| put(&mut line, x));
+            let ([h, a], c) = recorder.pull_back(weights);
+            for v in [h, a] {
+                write!(line, " {}", v.len()).unwrap();
+                v.iter().for_each(|&x| put(&mut line, x));
+            }
+            put(&mut line, c);
+            text.push_str(&line);
+            text.push('\n');
+        }
+        std::fs::write(std::path::Path::new(&dir).join("record.txt"), text).unwrap();
+    }
 }
