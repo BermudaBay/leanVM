@@ -126,6 +126,8 @@ ZkMode.Extracted.eq_on_mask_ok
 ZkMode.Extracted.ood_mask_weights_refines
 ZkMode.Extracted.claim_mask_weights_refines
 ZkMode.Extracted.claim_mask_weights_onMask
+ZkMode.window_weight_mask
+ZkMode.claimWeight_terms
 ZkMode.Extracted.pad_ok
 ZkMode.Extracted.padAll_ok
 ZkMode.Extracted.pads_refine
