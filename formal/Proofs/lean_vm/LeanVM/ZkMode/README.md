@@ -1,7 +1,7 @@
 # zk mode: the model and the Rust
 
-`zeroKnowledge_of_good` (`Compose.lean`) is proved of a model of the review branch's Rust
-(`zk-mode-114ddac`, 1bdcfd3). This note says what ties the model to the Rust and what stays
+`zeroKnowledge_holds` (`Reject.lean`, over `Compose.lean`) is proved of a model of the review
+branch's Rust (`zk-mode-114ddac`, 1bdcfd3). This note says what ties the model to the Rust and what stays
 modelled. Paths below are the review branch's.
 
 ## Lemma Rec, the prover's side (`Rec.lean`)
@@ -62,7 +62,7 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   (`LeanPcs.uniformWord`, `uniformElement`).
 * `Run.stackWeight` is abstract (the stack claim's weight); `Secret.values` is a function of the
   stack mask, what the reductions compute is not modelled.
-* The openings (`Opening.Zk`, Lemma Z), `Secret.RowsHold` (the plain walk's completeness), and
-  `δ = Pr(¬Run.Good)`.
+* The openings (`Opening.Zk`, Lemma Z) and `Secret.RowsHold` (the plain walk's completeness). With
+  rejection (`zeroKnowledge_holds`) no `δ` enters; it does in `zeroKnowledge_of_bad_le`.
 * Not cross-checked: the stack's three revealed values (the plain stack is not reachable from a
   test); the hidden scalars' values only through the rows, which are the verifier's checks on them.
