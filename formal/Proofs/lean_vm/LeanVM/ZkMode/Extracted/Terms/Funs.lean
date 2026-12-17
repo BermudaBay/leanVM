@@ -24,8 +24,368 @@ noncomputable section
 
 namespace lean_pcs_prover
 
+/-- [lean_pcs_prover::whir::terms::apply_seq]: loop body 0:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 55:4-60:5 -/
+@[rust_loop_body]
+def whir.terms.apply_seq_loop.body
+  (phi : Array primitives.field.gf2_64x3.F192 192#usize)
+  (limbs : Array Std.U64 3#usize) (acc : primitives.field.gf2_64x3.F192)
+  (k : Std.Usize) :
+  Result (ControlFlow (primitives.field.gf2_64x3.F192 × Std.Usize)
+    primitives.field.gf2_64x3.F192)
+  := do
+  if k < 192#usize
+  then
+    let i ← k / 64#usize
+    let i1 ← Array.index_usize limbs i
+    let i2 ← k % 64#usize
+    let i3 ← i1 >>> i2
+    let i4 ← lift (i3 &&& 1#u64)
+    let acc1 ←
+      if i4 = 1#u64
+      then
+        do
+        let f ← Array.index_usize phi k
+        primitives.field.gf2_64x3.F192.Insts.CoreOpsArithAddAssignF192.add_assign
+          acc f
+      else ok acc
+    let k1 ← k + 1#usize
+    ok (cont (acc1, k1))
+  else ok (done acc)
+
+/-- [lean_pcs_prover::whir::terms::apply_seq]: loop 0:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 55:4-60:5 -/
+@[rust_loop]
+def whir.terms.apply_seq_loop
+  (phi : Array primitives.field.gf2_64x3.F192 192#usize)
+  (limbs : Array Std.U64 3#usize) (acc : primitives.field.gf2_64x3.F192)
+  (k : Std.Usize) :
+  Result primitives.field.gf2_64x3.F192
+  := do
+  loop
+    (fun (acc1, k1) => whir.terms.apply_seq_loop.body phi limbs acc1 k1)
+    (acc, k)
+
+/-- [lean_pcs_prover::whir::terms::apply_seq]:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 51:0-62:1 -/
+def whir.terms.apply_seq
+  (phi : Array primitives.field.gf2_64x3.F192 192#usize)
+  (x : primitives.field.gf2_64x3.F192) :
+  Result primitives.field.gf2_64x3.F192
+  := do
+  let limbs ← primitives.field.gf2_64x3.F192.to_limbs x
+  let acc ← primitives.field.gf2_64x3.F192.ZERO
+  whir.terms.apply_seq_loop phi limbs acc 0#usize
+
+/-- [lean_pcs_prover::whir::terms::unit]:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 65:0-69:1 -/
+def whir.terms.unit
+  (k : Std.Usize) : Result primitives.field.gf2_64x3.F192 := do
+  let limbs := Array.repeat 3#usize 0#u64
+  let i ← k % 64#usize
+  let i1 ← k / 64#usize
+  let i2 ← 1#u64 <<< i
+  let limbs1 ← Array.update limbs i1 i2
+  primitives.field.gf2_64x3.F192.from_limbs limbs1
+
+/-- [lean_pcs_prover::whir::terms::cell_eqs]:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 72:0-75:1 -/
+def whir.terms.cell_eqs
+  (offset : Std.Usize) (point : Slice primitives.field.gf2_64x3.F192)
+  (fold : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  := do
+  let i := Slice.len point
+  let i1 ← 1#usize <<< i
+  let b ← core.num.Usize.is_multiple_of offset i1
+  massert b
+  let i2 ← offset >>> fold
+  let s ←
+    core.slice.index.Slice.index
+      (core.slice.index.SliceIndexRangeFromUsizeSlice
+      primitives.field.gf2_64x3.F192) point { start := fold }
+  let v ← primitives.multilinear.eq_table s
+  ok (i2, v)
+
+/-- [lean_pcs_prover::whir::terms::products]: loop body 0:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 92:12-95:13 -/
+@[rust_loop_body]
+def whir.terms.products_loop0.body
+  (scale : primitives.field.gf2_64x3.F192)
+  (a : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (weights : alloc.vec.Vec primitives.field.gf2_64x3.F192) (u : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec primitives.field.gf2_64x3.F192) ×
+    Std.Usize) (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  := do
+  let i := alloc.vec.Vec.len a
+  if u < i
+  then
+    let f ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        primitives.field.gf2_64x3.F192) a u
+    let f1 ←
+      primitives.field.gf2_64x3.F192.Insts.CoreOpsArithMulF192F192.mul scale f
+    let weights1 ← alloc.vec.Vec.push weights f1
+    let u1 ← u + 1#usize
+    ok (cont (weights1, u1))
+  else ok (done weights)
+
+/-- [lean_pcs_prover::whir::terms::products]: loop 0:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 92:12-95:13 -/
+@[rust_loop]
+def whir.terms.products_loop0
+  (scale : primitives.field.gf2_64x3.F192)
+  (a : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (weights : alloc.vec.Vec primitives.field.gf2_64x3.F192) (u : Std.Usize) :
+  Result (alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  := do
+  loop
+    (fun (weights1, u1) => whir.terms.products_loop0.body scale a weights1 u1)
+    (weights, u)
+
+/-- [lean_pcs_prover::whir::terms::products]: loop body 1:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 105:12-113:13 -/
+@[rust_loop_body]
+def whir.terms.products_loop1.body
+  (words : Slice primitives.field.gf2_64.F64)
+  (scale : primitives.field.gf2_64x3.F192) (lanes : Std.Usize)
+  (cell : Std.Usize) (first : Std.Usize)
+  (eq : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (weights : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (values : alloc.vec.Vec primitives.field.gf2_64x3.F192) (u : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec primitives.field.gf2_64x3.F192) ×
+    (alloc.vec.Vec primitives.field.gf2_64x3.F192) × Std.Usize)
+    ((alloc.vec.Vec primitives.field.gf2_64x3.F192) × (alloc.vec.Vec
+    primitives.field.gf2_64x3.F192)))
+  := do
+  if u < lanes
+  then
+    if first <= u
+    then
+      let i ← u - first
+      let i1 := alloc.vec.Vec.len eq
+      if i < i1
+      then
+        let f ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            primitives.field.gf2_64x3.F192) eq i
+        let f1 ←
+          primitives.field.gf2_64x3.F192.Insts.CoreOpsArithMulF192F192.mul
+            scale f
+        let weights1 ← alloc.vec.Vec.push weights f1
+        let i2 ← cell * lanes
+        let i3 ← i2 + u
+        let f2 ← Slice.index_usize words i3
+        let f3 ←
+          primitives.field.gf2_64x3.F192.Insts.CoreConvertFromF64.from f2
+        let values1 ← alloc.vec.Vec.push values f3
+        let u1 ← u + 1#usize
+        ok (cont (weights1, values1, u1))
+      else
+        let f ← primitives.field.gf2_64x3.F192.ZERO
+        let weights1 ← alloc.vec.Vec.push weights f
+        let i2 ← cell * lanes
+        let i3 ← i2 + u
+        let f1 ← Slice.index_usize words i3
+        let f2 ←
+          primitives.field.gf2_64x3.F192.Insts.CoreConvertFromF64.from f1
+        let values1 ← alloc.vec.Vec.push values f2
+        let u1 ← u + 1#usize
+        ok (cont (weights1, values1, u1))
+    else
+      let f ← primitives.field.gf2_64x3.F192.ZERO
+      let weights1 ← alloc.vec.Vec.push weights f
+      let i ← cell * lanes
+      let i1 ← i + u
+      let f1 ← Slice.index_usize words i1
+      let f2 ←
+        primitives.field.gf2_64x3.F192.Insts.CoreConvertFromF64.from f1
+      let values1 ← alloc.vec.Vec.push values f2
+      let u1 ← u + 1#usize
+      ok (cont (weights1, values1, u1))
+  else ok (done (weights, values))
+
+/-- [lean_pcs_prover::whir::terms::products]: loop 1:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 105:12-113:13 -/
+@[rust_loop]
+def whir.terms.products_loop1
+  (words : Slice primitives.field.gf2_64.F64)
+  (scale : primitives.field.gf2_64x3.F192) (lanes : Std.Usize)
+  (cell : Std.Usize) (first : Std.Usize)
+  (eq : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (weights : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (values : alloc.vec.Vec primitives.field.gf2_64x3.F192) (u : Std.Usize) :
+  Result ((alloc.vec.Vec primitives.field.gf2_64x3.F192) × (alloc.vec.Vec
+    primitives.field.gf2_64x3.F192))
+  := do
+  loop
+    (fun (weights1, values1, u1) => whir.terms.products_loop1.body words scale
+      lanes cell first eq weights1 values1 u1)
+    (weights, values, u)
+
+/-- [lean_pcs_prover::whir::terms::products]: loop body 3:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 127:16-131:17 -/
+@[rust_loop_body]
+def whir.terms.products_loop2_loop0.body
+  (lanes : Std.Usize) (phi : Array primitives.field.gf2_64x3.F192 192#usize)
+  (a : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (sums : alloc.vec.Vec Std.U64) (k : Std.Usize)
+  (weights : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (values : alloc.vec.Vec primitives.field.gf2_64x3.F192) (u : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec primitives.field.gf2_64x3.F192) ×
+    (alloc.vec.Vec primitives.field.gf2_64x3.F192) × Std.Usize)
+    ((alloc.vec.Vec primitives.field.gf2_64x3.F192) × (alloc.vec.Vec
+    primitives.field.gf2_64x3.F192)))
+  := do
+  if u < lanes
+  then
+    let f ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        primitives.field.gf2_64x3.F192) a u
+    let f1 ← whir.terms.unit k
+    let f2 ←
+      primitives.field.gf2_64x3.F192.Insts.CoreOpsArithMulF192F192.mul f f1
+    let f3 ← whir.terms.apply_seq phi f2
+    let weights1 ← alloc.vec.Vec.push weights f3
+    let i ← k * lanes
+    let i1 ← i + u
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) sums
+        i1
+    let f4 ← primitives.field.gf2_64x3.F192.Insts.CoreConvertFromF64.from i2
+    let values1 ← alloc.vec.Vec.push values f4
+    let u1 ← u + 1#usize
+    ok (cont (weights1, values1, u1))
+  else ok (done (weights, values))
+
+/-- [lean_pcs_prover::whir::terms::products]: loop 3:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 127:16-131:17 -/
+@[rust_loop]
+def whir.terms.products_loop2_loop0
+  (lanes : Std.Usize) (phi : Array primitives.field.gf2_64x3.F192 192#usize)
+  (a : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (sums : alloc.vec.Vec Std.U64) (k : Std.Usize)
+  (weights : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (values : alloc.vec.Vec primitives.field.gf2_64x3.F192) (u : Std.Usize) :
+  Result ((alloc.vec.Vec primitives.field.gf2_64x3.F192) × (alloc.vec.Vec
+    primitives.field.gf2_64x3.F192))
+  := do
+  loop
+    (fun (weights1, values1, u1) => whir.terms.products_loop2_loop0.body lanes
+      phi a sums k weights1 values1 u1)
+    (weights, values, u)
+
+/-- [lean_pcs_prover::whir::terms::products]: loop body 2:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 124:12-135:13 -/
+@[rust_loop_body]
+def whir.terms.products_loop2.body
+  (lanes : Std.Usize) (phi : Array primitives.field.gf2_64x3.F192 192#usize)
+  (a : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (sums : alloc.vec.Vec Std.U64)
+  (lane_weights : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (lane_values : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (k : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (alloc.vec.Vec
+    primitives.field.gf2_64x3.F192)) × (alloc.vec.Vec (alloc.vec.Vec
+    primitives.field.gf2_64x3.F192)) × Std.Usize) ((alloc.vec.Vec
+    (alloc.vec.Vec primitives.field.gf2_64x3.F192)) × (alloc.vec.Vec
+    (alloc.vec.Vec primitives.field.gf2_64x3.F192))))
+  := do
+  if k < 192#usize
+  then
+    let (weights, values) ←
+      whir.terms.products_loop2_loop0 lanes phi a sums k (alloc.vec.Vec.new
+        primitives.field.gf2_64x3.F192) (alloc.vec.Vec.new
+        primitives.field.gf2_64x3.F192) 0#usize
+    let lane_weights1 ← alloc.vec.Vec.push lane_weights weights
+    let lane_values1 ← alloc.vec.Vec.push lane_values values
+    let k1 ← k + 1#usize
+    ok (cont (lane_weights1, lane_values1, k1))
+  else ok (done (lane_weights, lane_values))
+
+/-- [lean_pcs_prover::whir::terms::products]: loop 2:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 124:12-135:13 -/
+@[rust_loop]
+def whir.terms.products_loop2
+  (lane_weights : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (lane_values : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (lanes : Std.Usize) (phi : Array primitives.field.gf2_64x3.F192 192#usize)
+  (a : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (sums : alloc.vec.Vec Std.U64) (k : Std.Usize) :
+  Result ((alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192)) ×
+    (alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192)))
+  := do
+  loop
+    (fun (lane_weights1, lane_values1, k1) => whir.terms.products_loop2.body
+      lanes phi a sums lane_weights1 lane_values1 k1)
+    (lane_weights, lane_values, k)
+
+/-- [lean_pcs_prover::whir::terms::products]:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 79:0-138:1 -/
+def whir.terms.products
+  (fold : Std.Usize) (words : Slice primitives.field.gf2_64.F64)
+  (term : whir.terms.Term)
+  (lane_weights : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (lane_values : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  :
+  Result ((alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192)) ×
+    (alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192)))
+  := do
+  let lanes ← 1#usize <<< fold
+  match term with
+  | whir.terms.Term.Window offset point scale =>
+    let i := alloc.vec.Vec.len point
+    if i >= fold
+    then
+      let s ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice
+          primitives.field.gf2_64x3.F192) point { «end» := fold }
+      let a ← primitives.multilinear.eq_table s
+      let weights ←
+        whir.terms.products_loop0 scale a (alloc.vec.Vec.new
+          primitives.field.gf2_64x3.F192) 0#usize
+      let lane_weights1 ← alloc.vec.Vec.push lane_weights weights
+      let s1 ←
+        core.slice.index.Slice.index
+          (core.slice.index.SliceIndexRangeFromUsizeSlice
+          primitives.field.gf2_64.F64) words { start := offset }
+      let i1 := alloc.vec.Vec.len point
+      let i2 ← 1#usize <<< i1
+      let s2 ←
+        core.slice.index.Slice.index
+          (core.slice.index.SliceIndexRangeToUsizeSlice
+          primitives.field.gf2_64.F64) s1 { «end» := i2 }
+      let s3 := alloc.vec.Vec.deref point
+      let (v, _) ← evaluate_lanes s2 s3 fold
+      let lane_values1 ← alloc.vec.Vec.push lane_values v
+      ok (lane_weights1, lane_values1)
+    else
+      let cell ← offset >>> fold
+      let first ← offset % lanes
+      let s := alloc.vec.Vec.deref point
+      let eq ← primitives.multilinear.eq_table s
+      let (weights, values) ←
+        whir.terms.products_loop1 words scale lanes cell first eq
+          (alloc.vec.Vec.new primitives.field.gf2_64x3.F192) (alloc.vec.Vec.new
+          primitives.field.gf2_64x3.F192) 0#usize
+      let lane_weights1 ← alloc.vec.Vec.push lane_weights weights
+      let lane_values1 ← alloc.vec.Vec.push lane_values values
+      ok (lane_weights1, lane_values1)
+  | whir.terms.Term.Ring offset point phi =>
+    let i := alloc.vec.Vec.len point
+    massert (i >= fold)
+    let s := alloc.vec.Vec.deref point
+    let (first, b) ← whir.terms.cell_eqs offset s fold
+    let s1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice
+        primitives.field.gf2_64x3.F192) point { «end» := fold }
+    let a ← primitives.multilinear.eq_table s1
+    let s2 := alloc.vec.Vec.deref b
+    let sums ← whir.terms.ring_sums words first s2 lanes
+    whir.terms.products_loop2 lane_weights lane_values lanes phi a sums 0#usize
+
 /-- [lean_pcs_prover::whir::terms::ring_sums_seq]: loop body 2:
-    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 140:16-143:17
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 182:16-185:17
     Visibility: public -/
 @[rust_loop_body]
 def whir.terms.ring_sums_seq_loop0_loop0_loop0.body
@@ -53,7 +413,7 @@ def whir.terms.ring_sums_seq_loop0_loop0_loop0.body
   else ok (done acc)
 
 /-- [lean_pcs_prover::whir::terms::ring_sums_seq]: loop 2:
-    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 140:16-143:17
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 182:16-185:17
     Visibility: public -/
 @[rust_loop]
 def whir.terms.ring_sums_seq_loop0_loop0_loop0
@@ -68,7 +428,7 @@ def whir.terms.ring_sums_seq_loop0_loop0_loop0
     (acc, u)
 
 /-- [lean_pcs_prover::whir::terms::ring_sums_seq]: loop body 1:
-    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 137:8-146:9
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 179:8-188:9
     Visibility: public -/
 @[rust_loop_body]
 def whir.terms.ring_sums_seq_loop0_loop0.body
@@ -97,7 +457,7 @@ def whir.terms.ring_sums_seq_loop0_loop0.body
   else ok (done acc)
 
 /-- [lean_pcs_prover::whir::terms::ring_sums_seq]: loop 1:
-    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 137:8-146:9
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 179:8-188:9
     Visibility: public -/
 @[rust_loop]
 def whir.terms.ring_sums_seq_loop0_loop0
@@ -112,7 +472,7 @@ def whir.terms.ring_sums_seq_loop0_loop0
     (acc, k)
 
 /-- [lean_pcs_prover::whir::terms::ring_sums_seq]: loop body 0:
-    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 134:4-148:5
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 176:4-190:5
     Visibility: public -/
 @[rust_loop_body]
 def whir.terms.ring_sums_seq_loop0.body
@@ -135,7 +495,7 @@ def whir.terms.ring_sums_seq_loop0.body
   else ok (done acc)
 
 /-- [lean_pcs_prover::whir::terms::ring_sums_seq]: loop 0:
-    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 134:4-148:5
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 176:4-190:5
     Visibility: public -/
 @[rust_loop]
 def whir.terms.ring_sums_seq_loop0
@@ -150,7 +510,7 @@ def whir.terms.ring_sums_seq_loop0
     (acc, c)
 
 /-- [lean_pcs_prover::whir::terms::ring_sums_seq]:
-    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 131:0-150:1
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 173:0-192:1
     Visibility: public -/
 def whir.terms.ring_sums_seq
   (words : Slice primitives.field.gf2_64.F64) (first : Std.Usize)
@@ -160,5 +520,153 @@ def whir.terms.ring_sums_seq
   let i ← 192#usize * lanes
   let acc ← alloc.vec.from_elem_global core.clone.CloneU64 0#u64 i
   whir.terms.ring_sums_seq_loop0 words first b lanes acc 0#usize
+
+/-- [lean_pcs_prover::whir::terms::value]: loop body 1:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 224:8-227:9 -/
+@[rust_loop_body]
+def whir.terms.value_loop0_loop0.body
+  (w : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (v : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (acc : primitives.field.gf2_64x3.F192) (u : Std.Usize) :
+  Result (ControlFlow (primitives.field.gf2_64x3.F192 × Std.Usize)
+    primitives.field.gf2_64x3.F192)
+  := do
+  let i := alloc.vec.Vec.len w
+  if u < i
+  then
+    let f ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        primitives.field.gf2_64x3.F192) w u
+    let f1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        primitives.field.gf2_64x3.F192) v u
+    let f2 ←
+      primitives.field.gf2_64x3.F192.Insts.CoreOpsArithMulF192F192.mul f f1
+    let acc1 ←
+      primitives.field.gf2_64x3.F192.Insts.CoreOpsArithAddAssignF192.add_assign
+        acc f2
+    let u1 ← u + 1#usize
+    ok (cont (acc1, u1))
+  else ok (done acc)
+
+/-- [lean_pcs_prover::whir::terms::value]: loop 1:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 224:8-227:9 -/
+@[rust_loop]
+def whir.terms.value_loop0_loop0
+  (acc : primitives.field.gf2_64x3.F192)
+  (w : alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  (v : alloc.vec.Vec primitives.field.gf2_64x3.F192) (u : Std.Usize) :
+  Result primitives.field.gf2_64x3.F192
+  := do
+  loop
+    (fun (acc1, u1) => whir.terms.value_loop0_loop0.body w v acc1 u1)
+    (acc, u)
+
+/-- [lean_pcs_prover::whir::terms::value]: loop body 0:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 221:4-229:5 -/
+@[rust_loop_body]
+def whir.terms.value_loop0.body
+  (lane_weights : Slice (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (lane_values : Slice (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (acc : primitives.field.gf2_64x3.F192) (p : Std.Usize) :
+  Result (ControlFlow (primitives.field.gf2_64x3.F192 × Std.Usize)
+    primitives.field.gf2_64x3.F192)
+  := do
+  let i := Slice.len lane_weights
+  if p < i
+  then
+    let w ← Slice.index_usize lane_weights p
+    let v ← Slice.index_usize lane_values p
+    let acc1 ← whir.terms.value_loop0_loop0 acc w v 0#usize
+    let p1 ← p + 1#usize
+    ok (cont (acc1, p1))
+  else ok (done acc)
+
+/-- [lean_pcs_prover::whir::terms::value]: loop 0:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 221:4-229:5 -/
+@[rust_loop]
+def whir.terms.value_loop0
+  (lane_weights : Slice (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (lane_values : Slice (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (acc : primitives.field.gf2_64x3.F192) (p : Std.Usize) :
+  Result primitives.field.gf2_64x3.F192
+  := do
+  loop
+    (fun (acc1, p1) => whir.terms.value_loop0.body lane_weights lane_values
+      acc1 p1)
+    (acc, p)
+
+/-- [lean_pcs_prover::whir::terms::value]:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 218:0-231:1 -/
+def whir.terms.value
+  (lane_weights : Slice (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (lane_values : Slice (alloc.vec.Vec primitives.field.gf2_64x3.F192)) :
+  Result primitives.field.gf2_64x3.F192
+  := do
+  let acc ← primitives.field.gf2_64x3.F192.ZERO
+  whir.terms.value_loop0 lane_weights lane_values acc 0#usize
+
+/-- [lean_pcs_prover::whir::terms::prepare_on]: loop body 0:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 204:4-207:5
+    Visibility: public -/
+@[rust_loop_body]
+def whir.terms.prepare_on_loop.body
+  (fold : Std.Usize) (words : Slice primitives.field.gf2_64.F64)
+  (terms : alloc.vec.Vec whir.terms.Term)
+  (lane_weights : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (lane_values : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (t : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (alloc.vec.Vec
+    primitives.field.gf2_64x3.F192)) × (alloc.vec.Vec (alloc.vec.Vec
+    primitives.field.gf2_64x3.F192)) × Std.Usize) ((alloc.vec.Vec
+    (alloc.vec.Vec primitives.field.gf2_64x3.F192)) × (alloc.vec.Vec
+    (alloc.vec.Vec primitives.field.gf2_64x3.F192))))
+  := do
+  let i := alloc.vec.Vec.len terms
+  if t < i
+  then
+    let t1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        whir.terms.Term) terms t
+    let (lane_weights1, lane_values1) ←
+      whir.terms.products fold words t1 lane_weights lane_values
+    let t2 ← t + 1#usize
+    ok (cont (lane_weights1, lane_values1, t2))
+  else ok (done (lane_weights, lane_values))
+
+/-- [lean_pcs_prover::whir::terms::prepare_on]: loop 0:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 204:4-207:5
+    Visibility: public -/
+@[rust_loop]
+def whir.terms.prepare_on_loop
+  (fold : Std.Usize) (words : Slice primitives.field.gf2_64.F64)
+  (terms : alloc.vec.Vec whir.terms.Term)
+  (lane_weights : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (lane_values : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192))
+  (t : Std.Usize) :
+  Result ((alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192)) ×
+    (alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192)))
+  := do
+  loop
+    (fun (lane_weights1, lane_values1, t1) => whir.terms.prepare_on_loop.body
+      fold words terms lane_weights1 lane_values1 t1)
+    (lane_weights, lane_values, t)
+
+/-- [lean_pcs_prover::whir::terms::prepare_on]:
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 201:0-215:1
+    Visibility: public -/
+def whir.terms.prepare_on
+  (fold : Std.Usize) (words : Slice primitives.field.gf2_64.F64)
+  (terms : alloc.vec.Vec whir.terms.Term) :
+  Result whir.terms.Prepared
+  := do
+  let (lane_weights, lane_values) ←
+    whir.terms.prepare_on_loop fold words terms (alloc.vec.Vec.new
+      (alloc.vec.Vec primitives.field.gf2_64x3.F192)) (alloc.vec.Vec.new
+      (alloc.vec.Vec primitives.field.gf2_64x3.F192)) 0#usize
+  let s := alloc.vec.Vec.deref lane_weights
+  let s1 := alloc.vec.Vec.deref lane_values
+  let value ← whir.terms.value s s1
+  ok { terms, lane_weights, lane_values, value }
 
 end lean_pcs_prover

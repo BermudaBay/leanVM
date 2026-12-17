@@ -27,4 +27,29 @@ namespace lean_pcs_prover
 @[reducible, rust_type "primitives::field::gf2_64::F64"]
 def primitives.field.gf2_64.F64 := Std.U64
 
+/-- [lean_pcs_prover::whir::terms::Term]
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 10:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive whir.terms.Term where
+| Window :
+  Std.Usize →
+  alloc.vec.Vec primitives.field.gf2_64x3.F192 →
+  primitives.field.gf2_64x3.F192 →
+  whir.terms.Term
+| Ring :
+  Std.Usize →
+  alloc.vec.Vec primitives.field.gf2_64x3.F192 →
+  Array primitives.field.gf2_64x3.F192 192#usize →
+  whir.terms.Term
+
+/-- [lean_pcs_prover::whir::terms::Prepared]
+    Source: 'crates/lean_pcs/prover/src/whir/terms.rs', lines 27:0-34:1
+    Visibility: public -/
+structure whir.terms.Prepared where
+  terms : alloc.vec.Vec whir.terms.Term
+  lane_weights : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  lane_values : alloc.vec.Vec (alloc.vec.Vec primitives.field.gf2_64x3.F192)
+  value : primitives.field.gf2_64x3.F192
+
 end lean_pcs_prover
