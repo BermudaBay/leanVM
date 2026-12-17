@@ -31,6 +31,7 @@ public import LeanVM.Pcs.Sound.Main
 public import LeanVM.Pcs.Complete.Theorem
 public import LeanVM.Pcs.Zk.Main
 public import LeanVM.ZkMode.Delta
+public import LeanVM.ZkMode.Rec
 
 public section
 
@@ -102,5 +103,13 @@ info: 'ZkMode.zkMode_zeroKnowledge_delta' depends on axioms: [propext, Classical
 -/
 #guard_msgs in
 #print axioms ZkMode.zkMode_zeroKnowledge_delta
+
+/-- info: 'ZkMode.Rec.run_shape' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms ZkMode.Rec.run_shape
+
+/-- info: 'ZkMode.Rec.srun_counts' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms ZkMode.Rec.srun_counts
 
 end
