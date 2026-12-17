@@ -69,23 +69,39 @@ pub fn row_claim(recorder: &Recorder, shape: KeyShape, claim: &RowClaim) -> KeyC
     let scales = [E::ONE, claim.gamma, claim.gamma * claim.gamma];
     let mut nodes = vec![E::ZERO; recorder.n_nodes()];
     let mut constant = E::ZERO;
-    for (row, &e) in recorder.rows().iter().zip(&eq) {
-        for (&side, &scale) in row.iter().zip(&scales) {
-            match side {
-                Sym::Const(value) => constant += e * scale * value,
-                Sym::Node(node) => nodes[node as usize] += e * scale,
-            }
+    let mut x = 0;
+    while x < recorder.rows().len() && x < eq.len() {
+        let mut side = 0;
+        while side < 3 {
+            constant = add_side(&mut nodes, constant, recorder.rows()[x][side], eq[x] * scales[side]);
+            side += 1;
         }
+        x += 1;
     }
-    let ([hidden, aux], pulled) = recorder.pull_back(nodes);
+    let (keys, pulled) = recorder.pull_back(nodes);
+    let (hidden, aux) = (&keys[0], &keys[1]);
     let mut weights = vec![E::ZERO; shape.entries()];
-    for (dummy_row, &e) in eq[shape.rows..shape.n_rows()].iter().enumerate() {
-        for (side, &scale) in scales.iter().enumerate() {
-            weights[3 * dummy_row + side] += e * scale;
+    let mut dummy_row = 0;
+    while dummy_row < shape.n_rows() - shape.rows {
+        let e = eq[shape.rows + dummy_row];
+        let mut side = 0;
+        while side < 3 {
+            weights[3 * dummy_row + side] += e * scales[side];
+            side += 1;
         }
+        dummy_row += 1;
     }
-    for (weight, value) in weights[shape.keys_at()..].iter_mut().zip(hidden.into_iter().chain(aux)) {
-        *weight += value;
+    // The hidden scalars' weights, then the auxiliary values', from `keys_at` while the vector lasts.
+    let (at, n) = (shape.keys_at(), weights.len());
+    let mut j = 0;
+    while j < hidden.len() && at + j < n {
+        weights[at + j] += hidden[j];
+        j += 1;
+    }
+    let mut j = 0;
+    while j < aux.len() && at + hidden.len() + j < n {
+        weights[at + hidden.len() + j] += aux[j];
+        j += 1;
     }
     (weights, claim.value + constant + pulled)
 }
@@ -93,20 +109,38 @@ pub fn row_claim(recorder: &Recorder, shape: KeyShape, claim: &RowClaim) -> KeyC
 /// The auxiliary values, each sent under its key, then the outer proof over the record's rows and the dummy rows.
 /// Returns the row claim and the mask claim on the key vector, in that order. The record must have `shape`, the
 /// counts the proof announced.
-pub fn verify(
-    transcript: &mut Transcript,
-    recorder: &mut Recorder,
-    shape: KeyShape,
-) -> Result<[KeyClaim; 2], VerifierError> {
+pub fn verify(tr: &mut Transcript, recorder: &mut Recorder, shape: KeyShape) -> Result<[KeyClaim; 2], VerifierError> {
     require(KeyShape::of(recorder) == shape, VerifierError::ZkShape)?;
-    for j in 0..shape.aux {
-        let sent = transcript.next_scalar()?;
-        recorder.set_aux_sent(j, sent);
-    }
-    let (rows, mask) = spartan::verify(transcript, shape.n_rows())?;
+    read_aux(tr, recorder, 0, shape.aux)?;
+    let (rows, mask) = spartan::verify(tr, shape.n_rows())?;
     let mut mask_weights = vec![E::ZERO; shape.entries()];
-    mask_weights[shape.mask_at()..][..mask.weight.len()].copy_from_slice(&mask.weight);
+    let mut j = 0;
+    while j < mask.weight.len() {
+        mask_weights[shape.mask_at() + j] = mask.weight[j];
+        j += 1;
+    }
     Ok([row_claim(recorder, shape, &rows), (mask_weights, mask.value)])
+}
+
+/// A row side `side` at weight `weight`: onto its node's weight, or its value onto `constant`. Returns the constant.
+fn add_side(nodes: &mut [E], constant: E, side: Sym, weight: E) -> E {
+    match side {
+        Sym::Const(value) => constant + weight * value,
+        Sym::Node(node) => {
+            nodes[node as usize] += weight;
+            constant
+        }
+    }
+}
+
+/// The auxiliary values `j..aux`, each sent under its key. Recursive, not a loop: a loop's `?` is outside Aeneas's subset.
+fn read_aux(tr: &mut Transcript, recorder: &mut Recorder, j: usize, aux: usize) -> Result<(), VerifierError> {
+    if j == aux {
+        return Ok(());
+    }
+    let sent = tr.next_scalar()?;
+    recorder.set_aux_sent(j, sent);
+    read_aux(tr, recorder, j + 1, aux)
 }
 
 #[cfg(test)]

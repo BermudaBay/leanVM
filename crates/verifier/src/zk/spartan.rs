@@ -10,7 +10,6 @@
 //! rows. It ends in two linear claims on the key vector, which the caller discharges.
 
 use crate::field::E;
-use crate::multilinear::poly_eval;
 use crate::transcript::{Transcript, grinding_bits};
 use crate::{VerifierError, require};
 
@@ -31,8 +30,11 @@ pub struct MaskClaim {
 
 /// The variables of a system of `n_rows` rows: at least one.
 pub const fn log_rows(n_rows: usize) -> usize {
-    let log = n_rows.next_power_of_two().trailing_zeros() as usize;
-    if log == 0 { 1 } else { log }
+    let mut log = 1;
+    while 1 << log < n_rows {
+        log += 1;
+    }
+    log
 }
 
 /// The mask's coefficients over `l` variables: `[g_c, g_00, g_01, g_10, g_11, ...]`.
@@ -44,8 +46,11 @@ pub const fn mask_len(log_rows: usize) -> usize {
 pub fn mask_weight(r: &[E]) -> Vec<E> {
     let mut weight = Vec::with_capacity(mask_len(r.len()));
     weight.push(E::ONE);
-    for &ri in r {
-        weight.extend([ri, ri.square()]);
+    let mut i = 0;
+    while i < r.len() {
+        weight.push(r[i]);
+        weight.push(r[i].square());
+        i += 1;
     }
     weight
 }
@@ -54,42 +59,41 @@ pub fn mask_weight(r: &[E]) -> Vec<E> {
 /// nonzero and distinct weights `eq(r, row)`. Its other half, `alpha != 0`, is checked as `alpha` is drawn. The verifier
 /// rejects a proof that fails it; the prover proves again.
 pub fn challenges_hide(r: &[E], n_rows: usize) -> bool {
-    let eq_row = |row: usize| {
-        (r.iter().enumerate()).fold(E::ONE, |acc, (k, &rk)| {
-            acc * if (row >> k) & 1 == 1 { rk } else { E::ONE + rk }
-        })
-    };
-    let (e1, e2) = (eq_row(n_rows - 2), eq_row(n_rows - 1));
+    let (e1, e2) = (eq_row(r, n_rows - 2), eq_row(r, n_rows - 1));
     e1 != E::ZERO && e2 != E::ZERO && e1 != e2
+}
+
+/// `eq(r, row)`: the product over `k` of `r_k` or `1 + r_k` by bit `k` of `row`.
+fn eq_row(r: &[E], row: usize) -> E {
+    let mut acc = E::ONE;
+    let mut k = 0;
+    while k < r.len() {
+        acc *= if (row >> k) & 1 == 1 { r[k] } else { E::ONE + r[k] };
+        k += 1;
+    }
+    acc
 }
 
 /// Read the outer proof of a system of `n_rows` rows: the grind and `tau`, the mask's sum, `alpha`, the rounds, the
 /// final sides and `gamma`. Returns the claims the caller checks against the key commitment. `n_rows` is at least 2, the
 /// two dummy rows.
-pub fn verify(transcript: &mut Transcript, n_rows: usize) -> Result<(RowClaim, MaskClaim), VerifierError> {
+pub fn verify(tr: &mut Transcript, n_rows: usize) -> Result<(RowClaim, MaskClaim), VerifierError> {
     let l = log_rows(n_rows);
     // `tau`'s error: a nonzero multilinear in it, of total degree `l`, vanishes with probability `l / |E|`.
-    transcript.grind_check(grinding_bits(l as u64))?;
-    let tau = transcript.samples(l);
-    let mask_sum = transcript.next_scalar()?;
-    let alpha = transcript.sample();
+    tr.grind_check(grinding_bits(l as u64))?;
+    let tau = tr.samples(l);
+    let mask_sum = tr.next_scalar()?;
+    let alpha = tr.sample();
     // Lemma S's `alpha != 0`, before the rounds: with `alpha = 0` they would send the rows' shares unmasked.
     require(alpha != E::ZERO, VerifierError::ZkHiding)?;
     // The system's sum is zero, so the claim is the mask's alone.
-    let mut claim = alpha * mask_sum;
     let mut r = Vec::with_capacity(l);
-    for &t in &tau {
-        let coefficients = transcript.sumcheck_round_poly(3, claim, Some(t))?;
-        let ri = transcript.sample();
-        claim = poly_eval(&coefficients, ri);
-        r.push(ri);
-    }
+    let claim = rounds(tr, &tau, 0, alpha * mask_sum, &mut r)?;
     require(challenges_hide(&r, n_rows), VerifierError::ZkHiding)?;
-    let sides = transcript.next_scalars(3)?;
-    let (a, b, c) = (sides[0], sides[1], sides[2]);
+    let (a, b, c) = (tr.next_scalar()?, tr.next_scalar()?, tr.next_scalar()?);
     // claim = F(r) + alpha g(r), so g(r) = (claim + a b + c) / alpha.
     let mask = (claim + a * b + c) * alpha.inv();
-    let gamma = transcript.sample();
+    let gamma = tr.sample();
     Ok((
         RowClaim {
             point: r.clone(),
@@ -101,6 +105,20 @@ pub fn verify(transcript: &mut Transcript, n_rows: usize) -> Result<(RowClaim, M
             value: mask,
         },
     ))
+}
+
+/// The rounds `i..` on `claim`: each reads `c_1`, `c_2` of its `c_0 + c_1 X + c_2 X^2`, `eq(tau_i, X)` factored out, has
+/// `c_0` from `(1 + tau_i) c_0 + tau_i (c_0 + c_1 + c_2) = claim` (`Transcript::sumcheck_round_poly`), draws `r_i` onto
+/// `r` and goes on at its value. Returns the last claim. Recursive, not a loop: a loop's `?` is outside Aeneas's subset.
+fn rounds(tr: &mut Transcript, tau: &[E], i: usize, claim: E, r: &mut Vec<E>) -> Result<E, VerifierError> {
+    if i == tau.len() {
+        return Ok(claim);
+    }
+    let (c1, c2) = (tr.next_scalar()?, tr.next_scalar()?);
+    let c0 = claim + (c1 + c2) * tau[i];
+    let ri = tr.sample();
+    r.push(ri);
+    rounds(tr, tau, i + 1, c0 + ri * (c1 + ri * c2), r)
 }
 
 /// A test-only prover of the outer proof, writing what [`verify`] reads.
