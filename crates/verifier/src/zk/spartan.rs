@@ -63,7 +63,8 @@ pub fn challenges_hide(alpha: E, r: &[E], n_rows: usize) -> bool {
 }
 
 /// Read the outer proof of a system of `n_rows` rows: the grind and `tau`, the mask's sum, `alpha`, the rounds, the
-/// final sides and `gamma`. Returns the claims the caller checks against the key commitment.
+/// final sides and `gamma`. Returns the claims the caller checks against the key commitment. `n_rows` is at least 2, the
+/// two dummy rows.
 pub fn verify(transcript: &mut Transcript, n_rows: usize) -> Result<(RowClaim, MaskClaim), VerifierError> {
     let l = log_rows(n_rows);
     // `tau`'s error: a nonzero multilinear in it, of total degree `l`, vanishes with probability `l / |E|`.
@@ -197,9 +198,10 @@ mod tests {
     #[test]
     fn claims_hold_and_a_wrong_row_fails_the_mask_claim() {
         let mut next = random_e(0x5EED);
+        // At least the two dummy rows: `verify` reads `n_rows >= 2` (`outer::KeyShape::n_rows`).
         for (n, wrong) in [
-            (1, None),
             (2, None),
+            (3, None),
             (5, None),
             (300, None),
             (300, Some(17)),
