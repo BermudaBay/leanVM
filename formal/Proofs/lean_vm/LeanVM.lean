@@ -93,16 +93,16 @@ theorem LeanPcs.theorems_hold :
 #print axioms LeanPcs.theorems_hold
 
 /--
-info: 'ZkMode.zkMode_zeroKnowledge' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkMode.zeroKnowledge_of_good' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
-#print axioms ZkMode.zkMode_zeroKnowledge
+#print axioms ZkMode.zeroKnowledge_of_good
 
 /--
-info: 'ZkMode.zkMode_zeroKnowledge_delta' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkMode.zeroKnowledge_of_uniform' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
-#print axioms ZkMode.zkMode_zeroKnowledge_delta
+#print axioms ZkMode.zeroKnowledge_of_uniform
 
 /-- info: 'ZkMode.Rec.run_shape' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
@@ -113,9 +113,9 @@ info: 'ZkMode.zkMode_zeroKnowledge_delta' depends on axioms: [propext, Classical
 #print axioms ZkMode.Rec.srun_counts
 
 /--
-info: 'ZkMode.zkMode_zeroKnowledge_reject' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkMode.zeroKnowledge_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
-#print axioms ZkMode.zkMode_zeroKnowledge_reject
+#print axioms ZkMode.zeroKnowledge_holds
 
 end

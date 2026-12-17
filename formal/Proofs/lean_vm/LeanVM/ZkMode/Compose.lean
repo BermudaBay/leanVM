@@ -8,7 +8,8 @@ public import LeanVM.ZkMode.Spartan
 
 `doc/zk-mode-192.md` §4: the composition of Lemmas Z, E, P and S by hybrids, at fixed public
 challenges (honest-verifier zero knowledge of the public-coin protocol), then over any law of the
-challenges that keeps the predicates (`zkMode_zeroKnowledge`).
+challenges that keeps the predicates (`zeroKnowledge_of_good`); the headline, with the prover's
+rejection as the protocol, is `zeroKnowledge_holds` (`Reject.lean`).
 
 **The model.** What the statement, the shape and the challenges fix is a `Run`: the stack's
 variables, OOD points, claim weight and mask place, the key commitment's OOD points, the count of
@@ -47,12 +48,12 @@ messages and the key's two OOD answers uniformly, computes the key claim's value
 | `hybrid₅` → `ideal`: the stack's three values uniform | E, rank 9 | `0` |
 
 **Hypotheses.** `Run.Good`, the predicates the prover checks and the simulator keeps alike (§4.1):
-every challenge keeps them (`zkMode_zeroKnowledge`, the prover's rejection), or they fail with
-probability at most `δ`, which adds `δ` (`zkMode_zeroKnowledge_err`), or the prover draws again
-and the verifier rejects on a failure, which adds nothing (`zkMode_zeroKnowledge_reject`,
+every challenge keeps them (`zeroKnowledge_of_good`, the prover's rejection), or they fail with
+probability at most `δ`, which adds `δ` (`zeroKnowledge_of_bad_le`), or the prover draws again
+and the verifier rejects on a failure, which adds nothing (`zeroKnowledge_holds`,
 `Reject.lean`); their ranks are reached at every size (`stack_rank_witness`, `key_rank_witness`,
 `Witness.lean`), and for uniform public coins
-`δ ≤ 60/2^64 + (2 m_S + 2 m_K + 3 l + 2)/2^192` (`pr_not_good_le`, `zkMode_zeroKnowledge_delta`,
+`δ ≤ 60/2^64 + (2 m_S + 2 m_K + 3 l + 2)/2^192` (`pr_not_good_le`, `zeroKnowledge_of_uniform`,
 `Delta.lean`). And three named ones:
 
 * `hZS`, `hZK : Opening.Zk`: each leanPCS opening is `ε`-simulatable from its claim, for every
@@ -690,7 +691,7 @@ end Steps
 (`Run.Good`), the honest prover's view is within `εS + εK + 1/2^192` of the simulator's, which is
 given only the statement, the shape and the challenges (the `Run`). The hypotheses: Lemma Z for the
 two openings (`hZS`, `hZK`) and the witness satisfying the record (`hrows`). -/
-theorem zkMode_zeroKnowledge_at (r : Run PS PK) (hr : r.Good) (s : Secret r) {εS εK : Rat}
+theorem zeroKnowledge_at (r : Run PS PK) (hr : r.Good) (s : Secret r) {εS εK : Rat}
     (hZS : r.stackOpening.Zk r.stackClaim εS) (hZK : r.keyOpening.Zk r.keyClaim εK)
     (hrows : s.RowsHold) : Close (real r s) (ideal r) (εS + εK + 1 / 2 ^ 192) := by
   have h := ((((real_close_hybrid₁ r s hZK (s.keyClaimComplete hr.alpha_ne hrows)).trans
@@ -759,7 +760,7 @@ prover's rejection, §4.1), Lemma Z holds for both openings within `εS` and `ε
 satisfies the record, then the view of a proof of the witness, with its challenges, is within
 `εS + εK + 1/2^192` of the simulator's, which is given only the public input: the statement and the
 shape. -/
-theorem zkMode_zeroKnowledge (challenges : ZkPublic Statement → Coins Ch)
+theorem zeroKnowledge_of_good (challenges : ZkPublic Statement → Coins Ch)
     (run : ZkPublic Statement → Ch → Run PS PK)
     (secret : (pub : ZkPublic Statement) → Witness → (ch : Ch) → Secret (run pub ch))
     (pub : ZkPublic Statement) (w : Witness) {εS εK : Rat}
@@ -770,7 +771,7 @@ theorem zkMode_zeroKnowledge (challenges : ZkPublic Statement → Coins Ch)
     Close (proverView challenges run secret pub w) (simulatorView challenges run pub)
       (εS + εK + 1 / 2 ^ 192) :=
   Close.bind_right_on (challenges pub) hgood fun ch hch ↦
-    (zkMode_zeroKnowledge_at (run pub ch) hch (secret pub w ch) (hZS ch) (hZK ch) (hrows ch)).bind_left _
+    (zeroKnowledge_at (run pub ch) hch (secret pub w ch) (hZS ch) (hZK ch) (hrows ch)).bind_left _
 
 /-- The mean of a constant plus a test. -/
 theorem Exp_const_add {α : Type} (c : Coins α) (a : Rat) (h : α → Rat) :
@@ -822,9 +823,9 @@ theorem Close.bind_right_err {α β : Type} (c : Coins α) {P : α → Prop} {δ
   · rw [← Exp_sub]
     exact (Exp_mono c fun a ↦ (hbound a).2).trans (by rw [hPr]; linarith)
 
-/-- **zk-mode proofs are zero knowledge, without rejection**: as `zkMode_zeroKnowledge`, but a
+/-- **zk-mode proofs are zero knowledge, without rejection**: as `zeroKnowledge_of_good`, but a
 challenge may break the predicates (`Run.Good`) with probability at most `δ`, which adds `δ`. -/
-theorem zkMode_zeroKnowledge_err (challenges : ZkPublic Statement → Coins Ch)
+theorem zeroKnowledge_of_bad_le (challenges : ZkPublic Statement → Coins Ch)
     (run : ZkPublic Statement → Ch → Run PS PK)
     (secret : (pub : ZkPublic Statement) → Witness → (ch : Ch) → Secret (run pub ch))
     (pub : ZkPublic Statement) (w : Witness) {εS εK δ : Rat} (hεS : 0 ≤ εS) (hεK : 0 ≤ εK)
@@ -835,7 +836,7 @@ theorem zkMode_zeroKnowledge_err (challenges : ZkPublic Statement → Coins Ch)
     Close (proverView challenges run secret pub w) (simulatorView challenges run pub)
       (εS + εK + 1 / 2 ^ 192 + δ) :=
   Close.bind_right_err (challenges pub) hbad (by positivity) fun ch hch ↦
-    (zkMode_zeroKnowledge_at (run pub ch) hch (secret pub w ch) (hZS ch) (hZK ch) (hrows ch)).bind_left _
+    (zeroKnowledge_at (run pub ch) hch (secret pub w ch) (hZS ch) (hZK ch) (hrows ch)).bind_left _
 
 end Game
 

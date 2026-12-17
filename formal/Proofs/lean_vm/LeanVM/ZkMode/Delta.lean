@@ -8,7 +8,7 @@ public import LeanVM.Protocol.EndToEnd.Complete.Gkr
 /-!
 # The predicates fail with probability at most `δ`
 
-`zkMode_zeroKnowledge_err` adds `δ ≥ Pr(¬ Run.Good)`. This file bounds it for uniform public coins:
+`zeroKnowledge_of_bad_le` adds `δ ≥ Pr(¬ Run.Good)`. This file bounds it for uniform public coins:
 the stack's two OOD points and mask point `p`, `λ`, the key's two OOD points, `α` and the outer
 point `r`, the dummy rows' weights being `eq(r, rows)` and `eq(r, rows + 1)` (`Run.Matches`). Then
 (`pr_not_good_le`)
@@ -16,7 +16,7 @@ point `r`, the dummy rows' weights being `eq(r, rows)` and `eq(r, rows + 1)` (`R
   `Pr(¬ Run.Good) ≤ δ = 60 / 2^64 + (2 m_S + 2 m_K + 3 l + 2) / 2^192`,
 
 for stacks of `4 + m_S` and key vectors of `4 + m_K` variables and `l` outer rounds, and
-`zkMode_zeroKnowledge_delta` is the headline theorem with it.
+`zeroKnowledge_of_uniform` is `zeroKnowledge_of_bad_le` with it.
 
 * **Ranks.** With the OOD point `z = z_low ++ z_high` and the mask at word `16 a`, an OOD weight on
   mask word `j` is `eq(j, z_low) · eq(a, z_high)` (`oodWeight_split`), and the claim's is
@@ -522,9 +522,9 @@ theorem pr_not_good_le {PS PK Ch : Type} (challenges : Coins Ch) (run : Ch → R
     _ = frac (Bad sh) := by rw [← Pr_map, Pr_uniform hu]
     _ ≤ sh.delta := frac_bad_le sh
 
-/-- **zk-mode proofs are zero knowledge, with `δ` bounded**: `zkMode_zeroKnowledge_err` at
+/-- **zk-mode proofs are zero knowledge, with `δ` bounded**: `zeroKnowledge_of_bad_le` at
 `δ = sh.delta` for public coins uniform on the coordinates `Run.Good` reads (`pr_not_good_le`). -/
-theorem zkMode_zeroKnowledge_delta {PS PK Statement Witness Ch : Type} (challenges : ZkPublic Statement → Coins Ch)
+theorem zeroKnowledge_of_uniform {PS PK Statement Witness Ch : Type} (challenges : ZkPublic Statement → Coins Ch)
     (run : ZkPublic Statement → Ch → Run PS PK)
     (secret : (pub : ZkPublic Statement) → Witness → (ch : Ch) → Secret (run pub ch))
     (pub : ZkPublic Statement) (w : Witness) (sh : Shape) (coords : Ch → Coord sh.mS sh.mK sh.l → E)
@@ -535,7 +535,7 @@ theorem zkMode_zeroKnowledge_delta {PS PK Statement Witness Ch : Type} (challeng
     (hrows : ∀ ch, (secret pub w ch).RowsHold) :
     Close (proverView challenges run secret pub w) (simulatorView challenges run pub)
       (εS + εK + 1 / 2 ^ 192 + sh.delta) :=
-  zkMode_zeroKnowledge_err challenges run secret pub w hεS hεK
+  zeroKnowledge_of_bad_le challenges run secret pub w hεS hεK
     (pr_not_good_le (challenges pub) (run pub) sh coords hu hm) hZS hZK hrows
 
 end ZkMode
