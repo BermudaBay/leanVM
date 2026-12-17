@@ -82,8 +82,16 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
 
 * The walk is a straight-line program over `Sym` (`Rec.Instr`): the Rust's generic code sees a value
   only through `Value`, which has no comparison; this is read off the code, not extracted.
-* `Rec.lean` transcribes `record.rs` by hand; `Run.record` is its pull-back, cross-checked on one run.
-  So `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
+* `record.rs` is no longer transcribed: Charon and Aeneas extract its recorder
+  (`Extracted/Verifier`, `scripts/aeneas/extract.sh`, which `check-all.sh aeneas` reruns against the
+  Rust it pins), and `Extracted/Rec.lean` proves each operation `Rec`'s when it returns (`push`, `aux`,
+  `read_hidden`, `add`, `scale`, `mul`, `require_eq`, `require_nonzero`, `pull_back`), under
+  `U32` bounds on the counts. What stays: the thread-local wrappers and operator impls, one call
+  each into the extracted methods (a thread-local is outside Aeneas's subset); the field `E`, whose
+  arithmetic is the statement's by definition (`Extracted/Verifier/FunsExternal.lean`); the
+  extraction itself (Charon, Aeneas), trusted. The Rust is the review branch plus a refactor
+  (`nubia/zk-mode-1dc2549-aeneas`): the recorder's operations as `Recorder` methods.
+  `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
   values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
   ones as `x + k`, as it reads them (`Transcript::next_scalar`, `crates/verifier/src/transcript.rs:232`),

@@ -90,3 +90,12 @@ ZkMode.joint_close
 ZkMode.retry_terminates
 ZkMode.retry_good
 ZkMode.Pr_retry_some
+ZkMode.Extracted.pull_back_refines
+ZkMode.Extracted.push_refines
+ZkMode.Extracted.aux_refines
+ZkMode.Extracted.read_hidden_refines
+ZkMode.Extracted.add_refines
+ZkMode.Extracted.scale_refines
+ZkMode.Extracted.mul_refines
+ZkMode.Extracted.require_eq_refines
+ZkMode.Extracted.require_nonzero_refines

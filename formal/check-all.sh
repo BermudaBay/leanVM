@@ -7,8 +7,8 @@
 # `statement`, `lean_vm`, `leanvm` and `lean` need cargo; `lean_sig_asm` and `lean` need rustup, for the
 # pinned assembly (`Bridge/rustc/build.sh --check`). `lake build` at the root runs it.
 #
-#   ./check-all.sh [lean] [vectors] [statement] [common] [lean_vm] [elf] [lean_sig_asm] [leanvm]
-#   (default: all six; `lean` is the first five, the first three built together first, and `vectors` is `leanvm`)
+#   ./check-all.sh [lean] [vectors] [statement] [common] [lean_vm] [elf] [lean_sig_asm] [leanvm] [aeneas]
+#   (default: all of them; `lean` is the first five, the first three built together first, and `vectors` is `leanvm`)
 #
 # The compiled checks and `lean` run under a virtual-memory cap of LEAN_VMEM_KB (default 40 GB);
 # `lake` itself cannot, as it reserves about 1 GB of address space per job: every build runs in
@@ -579,6 +579,13 @@ prover_diff() {
   rm -rf "$pd"
 }
 
+# `aeneas`: the zk Rust that Charon and Aeneas extract (`LeanVM/ZkMode/Extracted`) is current.
+aeneas() {
+  Proofs/lean_vm/scripts/aeneas/bootstrap.sh
+  step "aeneas: the extracted zk Rust is current (scripts/aeneas/extract.sh --check)"
+  Proofs/lean_vm/scripts/aeneas/extract.sh --check || fail "aeneas: the extracted Rust is stale (extract.sh)"
+}
+
 # `lean`: the eight Lean projects; `vectors`: the checks against leanVM's Rust.
 projects=()
 for p in "$@"; do
@@ -588,7 +595,7 @@ for p in "$@"; do
     *) projects+=("$p") ;;
   esac
 done
-[ ${#projects[@]} -gt 0 ] || projects=(together statement common lean_vm elf lean_sig_asm leanvm)
+[ ${#projects[@]} -gt 0 ] || projects=(together statement common lean_vm elf lean_sig_asm leanvm aeneas)
 # what the early build takes the early part of: the lean_vm builds and executables to come
 for p in "${projects[@]}"; do
   case $p in
@@ -599,7 +606,7 @@ for p in "${projects[@]}"; do
 done
 for p in "${projects[@]}"; do
   case $p in
-    together | statement | common | lean_vm | elf | lean_sig_asm | leanvm) "$p" ;;
+    together | statement | common | lean_vm | elf | lean_sig_asm | leanvm | aeneas) "$p" ;;
     *) fail "unknown project $p" ;;
   esac
 done
