@@ -262,6 +262,26 @@ theorem qRun_map {α β : Type} (f : α → β) (x : OracleComp LSpec α) :
   rw [map_eq_bind_pure_comp, qRun_bind, map_eq_bind_pure_comp]
   exact congrArg _ (funext fun a ↦ qRun_pure _)
 
+/-- **An opening on `noteBase` plants at most `2^31` distinct leaves.** -/
+theorem tailPre_planted_le (o : Opening) (first : Level) (rest : List Level)
+    (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :: rest)) (s : QState) :
+    ∀ p ∈ support ((nRun (tailPre o first rest)).run (s, [])),
+      p.2.2.flatten.Nodup → p.2.2.flatten.length ≤ 2 ^ 31 := by
+  intro p hp hnd
+  have hmem : (p.2.1.2.2, p.2.2) ∈ support ((nRun (tailPre o first rest)).run (s, []) >>=
+      fun p ↦ (fun z ↦ (z.2.2.2, p.2.2)) <$>
+        (qRun ((fun _ ↦ true) <$> (pure () : OracleComp LSpec Unit))).run p.2.1) := by
+    rw [mem_support_bind_iff]
+    refine ⟨p, hp, ?_⟩
+    simp [qRun_pure]
+  have hmem' := (Set.ext_iff.mp (support_eq_of_evalDistEq (tail_engine_cont o first rest
+    (fun _ ↦ (fun _ ↦ true) <$> (pure () : OracleComp LSpec Unit)) s)) _).mp hmem
+  rw [support_map] at hmem'
+  obtain ⟨t, ht, heq⟩ := hmem'
+  have := engine_planted_le o first rest hlevels _ s t ht
+  rw [heq] at this
+  exact this hnd
+
 /-- **One opening, then a continuation**: bad with probability at most `hitBound N` at the
 opening, plus the continuation's bound after the opening's leaves as queries of `H`. -/
 theorem opening_bad_le (o : Opening) (first : Level) (rest : List Level)
@@ -316,19 +336,7 @@ theorem opening_bad_le (o : Opening) (first : Level) (rest : List Level)
     refine prEvent_bind_le_of_forall_le_of_support _ _ _ fun p hp ↦ ?_
     rw [prEvent_map]
     by_cases hnd : p.2.2.flatten.Nodup
-    · have hle : p.2.2.flatten.length ≤ 2 ^ 31 := by
-        have hmem : (p.2.1.2.2, p.2.2) ∈ support (X >>= fun p ↦ (fun z ↦ (z.2.2.2, p.2.2)) <$>
-            (qRun ((fun _ ↦ true) <$> (pure () : OracleComp LSpec Unit))).run p.2.1) := by
-          rw [mem_support_bind_iff]
-          refine ⟨p, hp, ?_⟩
-          simp [qRun_pure]
-        have hmem' := (Set.ext_iff.mp (support_eq_of_evalDistEq (tail_engine_cont o first rest
-          (fun _ ↦ (fun _ ↦ true) <$> (pure () : OracleComp LSpec Unit)) s)) _).mp hmem
-        rw [support_map] at hmem'
-        obtain ⟨t, ht, heq⟩ := hmem'
-        have := engine_planted_le o first rest hlevels _ s t ht
-        rw [heq] at this
-        exact this hnd
+    · have hle := tailPre_planted_le o first rest hlevels s p hp hnd
       refine (prEvent_mono _ _ (fun r ↦ NBad (N + 2 ^ 31)
           (r.1, nShift (hashesOf p.2.2.flatten) [] r.2)) fun r h ↦ ?_).trans ?_
       · obtain ⟨-, hbad, hN⟩ := h
@@ -543,6 +551,175 @@ theorem lazyEnv_hashCost (pick : Nat → Picker) {α : Type} (c : EnvComp α) :
           exact ih _ Q cm S (hk _) (hkc _) hv
       · simp only [pure_bind]
         exact ih _ Q cm S (hk _) (hkc _) hv
+
+/-! ## The planted leaves of an environment -/
+
+theorem noNote_bind_mem {β : Type} {X : OracleComp LSpec β} (hX : NoNote X)
+    (f : β → OracleComp LSpec Unit) (s : QState) (r : Unit × NState)
+    (hr : r ∈ support ((nRun (X >>= f)).run (s, []))) :
+    ∃ b s', r ∈ support ((nRun (f b)).run (s', [])) := by
+  rw [nRun_bind, StateT.run_bind, hX.run, bind_map_left, mem_support_bind_iff] at hr
+  obtain ⟨b, -, hb⟩ := hr
+  exact ⟨_, _, hb⟩
+
+/-- An opening then a continuation plant the opening's leaves, then the continuation's. -/
+theorem opening_planted_le (o : Opening) (first : Level) (rest : List Level)
+    (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :: rest))
+    (f : Option Proof → OracleComp LSpec Unit) (s : QState) (M : Nat)
+    (hf : ∀ p s', ∀ r ∈ support ((nRun (f p)).run (s', [])),
+      r.2.2.flatten.Nodup → r.2.2.flatten.length ≤ M) :
+    ∀ r ∈ support ((nRun (tailPre o first rest >>= f)).run (s, [])),
+      r.2.2.flatten.Nodup → r.2.2.flatten.length ≤ 2 ^ 31 + M := by
+  intro r hr hnd
+  rw [nRun_bind, StateT.run_bind, mem_support_bind_iff] at hr
+  obtain ⟨p, hp, hr⟩ := hr
+  have e := nRun_shift (f p.1) [] p.2.2 (p.2.1, [])
+  simp only [nShift, List.nil_append, List.append_nil] at e
+  rw [e, support_map] at hr
+  obtain ⟨r', hr', rfl⟩ := hr
+  simp only [List.flatten_append, List.nodup_append, List.length_append] at hnd ⊢
+  exact Nat.add_le_add (tailPre_planted_le o first rest hlevels s p hp hnd.1)
+    (hf _ _ r' hr' hnd.2.1)
+
+/-- **The late game of an environment plants at most `j 2^31` distinct leaves**, from handles of
+valid shapes with at most `j` live handles and commitments to come. -/
+theorem envUnit_planted_le {α : Type} (c : EnvComp α) :
+    ∀ (cm j : Nat) (S : List LazySlot) (s : QState), c.CommitsAtMost cm → ValidSlots S →
+      liveCount S + cm ≤ j → ∀ r ∈ support ((nRun (envUnit c S)).run (s, [])),
+        r.2.2.flatten.Nodup → r.2.2.flatten.length ≤ j * 2 ^ 31 := by
+  induction c with
+  | pure a =>
+    intro cm j S s _ _ _ r hr _
+    simp only [envUnit, Rpm.Free.interp_pure, StateT.run_pure, map_pure, nRun_pure,
+      StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
+    subst hr
+    simp
+  | query q k ih =>
+    intro cm j S s hc hv hj r hr
+    obtain ⟨hcq, hkc⟩ := hc
+    rw [envUnit_query] at hr
+    rcases q with q | ⟨shape, words⟩ | ⟨handle, n, ask⟩
+    · simp only [EnvQuery.commitCost, Nat.sub_zero] at hkc
+      simp only [lazyAnswer, StateT.run_lift, bind_assoc, pure_bind] at hr
+      obtain ⟨a, s', hr⟩ := noNote_bind_mem (noNote_lift _) _ s r hr
+      exact ih a cm j S s' (hkc a) hv hj r hr
+    · simp only [EnvQuery.commitCost] at hkc hcq
+      simp only [lazyAnswer, StateT.run] at hr
+      split at hr
+      · next hvalid =>
+        simp only [↓reduceIte, pure_bind, bind_assoc] at hr
+        obtain ⟨fl, s', hr⟩ := noNote_bind_mem (noNote_plantFirst _) _ s r hr
+        obtain ⟨o, s'', hr⟩ := noNote_bind_mem (noNote_oodPointsWith _ _) _ s' r hr
+        refine ih _ (cm - 1) j _ s'' (hkc _)
+          (validSlots_append hv fun e he ↦ by cases he; exact hvalid) ?_ r hr
+        rw [liveCount_append]
+        simp only [LazySlot.isLive, ite_true]
+        omega
+      · simp only [pure_bind] at hr
+        refine ih _ (cm - 1) j _ s (hkc _) (validSlots_append hv fun e he ↦ by cases he) ?_ r hr
+        rw [liveCount_append]
+        simp only [LazySlot.isLive, Bool.false_eq_true, ite_false]
+        omega
+    · simp only [EnvQuery.commitCost, Nat.sub_zero] at hkc
+      simp only [lazyAnswer, StateT.run] at hr
+      split at hr
+      · next e hS =>
+        split at hr
+        · next hn =>
+          simp only [↓reduceIte, bind_assoc, pure_bind] at hr
+          have hvalid := hv e (List.mem_of_getElem? hS)
+          have hcount := liveCount_set_none hS
+          obtain ⟨j', rfl⟩ : ∃ j', j = j' + 1 := ⟨j - 1, by omega⟩
+          obtain ⟨levels, hl, hfacts⟩ := ladder_facts hvalid
+          obtain ⟨first, rest, rfl⟩ : ∃ first rest, levels = first :: rest := by
+            rcases levels with _ | ⟨f, r⟩
+            · have := hfacts.three_le_length
+              simp at this
+            · exact ⟨f, r, rfl⟩
+          have herase : (fun r : Option Proof × ProveView ↦
+              envUnit (k r.1) (S.set handle (.opened (e.view r.2)))) =
+              fun r ↦ envUnit (k r.1) (S.set handle .none) :=
+            funext fun r ↦ envUnit_erase _ (by simp only [List.map_set]; rfl)
+          rw [herase, lazyProve_bind _ _ _ _ _ hl
+            (fun p ↦ envUnit (k p) (S.set handle .none))] at hr
+          obtain ⟨ood, s', hr⟩ := noNote_bind_mem (noNote_oodPointsWith _ _) _ s r hr
+          obtain ⟨seed, s'', hr⟩ := noNote_bind_mem (noNote_claimSeedWith _ _ _) _ s' r hr
+          have h1 := opening_planted_le ⟨e.shape, hvalid, e.words, e.commitment,
+            ⟨hn ▸ ask, (hn ▸ ask).valueOf e.words⟩, e.firstLevels, ood, seed,
+            fun _ ↦ pure true⟩ first rest hl (fun p ↦ envUnit (k p) (S.set handle .none)) s''
+            (j' * 2 ^ 31) fun p s₀ ↦ ih p cm j' _ s₀ (hkc _) (validSlots_set_none hv handle)
+              (by omega)
+          simp only [tailPre, bind_assoc] at h1
+          intro hnd
+          have := h1 r hr hnd
+          omega
+        · simp only [pure_bind] at hr
+          exact ih _ cm j S s (hkc _) hv hj r hr
+      · simp only [pure_bind] at hr
+        exact ih _ cm j S s (hkc _) hv hj r hr
+
+/-! ## The late world's log -/
+
+/-- The late world's run read with its planted trees apart. -/
+def lateSplit (z : ((Bool × List LazySlot) × RomSim) × (RomCache × List LazyEvent)) :
+    Unit × NState :=
+  ((), ((z.1.2, (splitLog z.2).1), (splitLog z.2).2))
+
+/-- **The late world's run, its planted trees apart, is the run of `envUnit` on `noteBase`.** -/
+theorem late_nRun (env : EnvComp Bool) :
+    lateSplit <$> runL (lazyEnvGame true (fun _ ↦ realPick) env) σ₀ (∅, []) =
+      (nRun (envUnit env [])).run ((σ₀, (∅, [])), []) := by
+  have h := run_noteBase (lazyEnvGame true (fun _ ↦ realPick) env) σ₀ (∅, [])
+  rw [nRun_run]
+  dsimp only
+  rw [envUnit, simulateQ_map, StateT.run_map, StateT.run_map, Functor.map_map]
+  change _ = _ <$> ((simulateQ (lazyImpl noteBase) (lazyEnvGame true (fun _ ↦ realPick) env)).run
+    σ₀).run (splitLog ((∅ : RomCache), ([] : List LazyEvent)))
+  rw [← h, Functor.map_map]
+  rfl
+
+/-- **The late world's log is bad (`M1` or `M2`) with probability at most `k · hitBound N`**,
+`N = Q + k 2^34 + k 2^31`, for at most `Q` calls of `π` and `π⁻¹` and `k` commitments. -/
+theorem late_bad_le (env : EnvComp Bool) (Q k : Nat) (hQ : env.CallsAtMost Q)
+    (hk : env.CommitsAtMost k) :
+    Pr{let w ← lateLogged env}[M1 w.2 ∨ M2 w.2] ≤
+      k * hitBound (Q + k * 2 ^ 34 + k * 2 ^ 31) := by
+  have hcost := lazyEnv_hashCost (fun _ ↦ realPick) env Q k [] hQ hk (fun e he ↦ by cases he)
+  rw [lateLogged, prEvent_map]
+  refine (prEvent_mono_of_support _ _ (fun z ↦ NBad (Q + k * 2 ^ 34) (lateSplit z))
+    fun z hz h ↦ ⟨logBad_of_M _ h, ?_⟩).trans ?_
+  · have := hashedCount_le_of_cost _ _ hcost σ₀ (∅, []) z hz
+    simp only [lateSplit, splitLog, hashedOf_quietOf, hashedOf_length]
+    simp only [hashedCount, List.filter_nil, List.length_nil, liveCount, Nat.zero_add] at this
+    simp only [hashedCount]
+    omega
+  · have h1 := prEvent_map (runL (lazyEnvGame true (fun _ ↦ realPick) env) σ₀ (∅, [])) lateSplit
+      (NBad (Q + k * 2 ^ 34))
+    rw [← h1, late_nRun]
+    exact envUnit_bad_le env k k [] _ _ hk (fun e he ↦ by cases he) (by simp [liveCount])
+
+/-- **The late world's log offers at most `Q + k 2^34 + k 2^31` guesses** when its planted
+leaves are distinct. -/
+theorem late_guesses_le (env : EnvComp Bool) (Q k : Nat) (hQ : env.CallsAtMost Q)
+    (hk : env.CommitsAtMost k) :
+    ∀ w ∈ support (lateLogged env), (w.2.flatMap LazyEvent.leaves).Nodup →
+      (logGuesses w.2).length ≤ Q + k * 2 ^ 34 + k * 2 ^ 31 := by
+  intro w hw hnd
+  have hcost := lazyEnv_hashCost (fun _ ↦ realPick) env Q k [] hQ hk (fun e he ↦ by cases he)
+  simp only [lateLogged, support_map, Set.mem_image] at hw
+  obtain ⟨z, hz, rfl⟩ := hw
+  have h1 := hashedCount_le_of_cost _ _ hcost σ₀ (∅, []) z hz
+  have hmem : lateSplit z ∈ support ((nRun (envUnit env [])).run ((σ₀, (∅, [])), [])) := by
+    rw [← late_nRun, support_map]
+    exact ⟨z, hz, rfl⟩
+  have h2 := envUnit_planted_le env k k [] _ hk (fun e he ↦ by cases he) (by simp [liveCount])
+    _ hmem
+  simp only [lateSplit, splitLog, ← flatMap_leaves] at h2
+  have h2 := h2 hnd
+  simp only [logGuesses, List.length_append, hashedOf_length]
+  simp only [hashedCount, List.filter_nil, List.length_nil, liveCount, Nat.zero_add] at h1
+  simp only [hashedCount]
+  omega
 
 end LeanPcs.Zk
 
