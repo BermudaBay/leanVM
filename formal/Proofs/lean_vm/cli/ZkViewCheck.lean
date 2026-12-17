@@ -1,6 +1,11 @@
 import LeanVM.ZkMode.Compose
 import LeanVM.ZkMode.Rec
 import Std.Data.HashMap
+import Fast.FieldCopy
+import Fast.Copy
+
+-- The statement's and the model's definitions this check calls, compiled with the fast forms.
+fast_copy_modules Spec LeanVM.ZkMode LeanVM.Protocol
 
 /-!
 # `zk-view-check`: the zk mode's model against one Rust proof
