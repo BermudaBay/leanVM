@@ -319,6 +319,157 @@ theorem walkB_close_T (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : 
   exact CloseS.lift_close (close_of_uniformOn (uniformOn_map_self hu (fun _ _ ↦ trivial)
     fun _ _ _ _ h ↦ add_left_cancel h) hu) _
 
+/-! ## The stack's OOD answers and `T`, jointly -/
+
+/-- **A uniform image's sum**: over a uniform draw `U`, a function `F` with `F <$> U` uniform sums
+any test `|M|/|Y|` times its sum over `Y`. -/
+theorem sum_of_uniform {M Y : Type} [Fintype M] [Fintype Y] {U : Coins M} (hU : U.UniformOn Set.univ)
+    {F : M → Y} (hF : (F <$> U).UniformOn Set.univ) (f : Y → Rat) :
+    ∑ m, f (F m) = (Fintype.card M : Rat) / Fintype.card Y * ∑ y, f y := by
+  have h := Exp_univ hF f
+  rw [Exp_map, Exp_univ hU] at h
+  obtain ⟨m₀, -⟩ := hU.2.1
+  have hM : (Fintype.card M : Rat) ≠ 0 := by
+    have : Nonempty M := ⟨m₀⟩
+    exact_mod_cast Fintype.card_ne_zero
+  rw [div_eq_iff hM] at h
+  simp only [Function.comp_apply] at h
+  rw [h]
+  ring
+
+theorem sum_fiber_subst {M O R : Type} [Fintype M] [DecidableEq O] [AddCommMonoid R] (A : M → O)
+    (g : O → M → R) (o : O) :
+    ∑ m ∈ Finset.univ.filter (fun m ↦ A m = o), g (A m) m = ∑ m ∈ Finset.univ.filter (fun m ↦ A m = o), g o m :=
+  Finset.sum_congr rfl fun m hm ↦ by rw [(Finset.mem_filter.1 hm).2]
+
+/-- **The joint step**: with `A` (the OOD answers) uniform and `(A, B γ)` uniform for every `γ` (rank
+`9` at each walk), drawing the mask `U` and reading `A` first, `B γ` once `γ` is known, is drawing
+`A` uniform, then `B γ` uniform. -/
+theorem joint_close {M Γ β : Type} [Fintype M] {U : Coins M} (hU : U.UniformOn Set.univ)
+    (A : M → Fin 2 → E) (hA : (A <$> U).UniformOn Set.univ) (B : Γ → M → E)
+    (hAB : ∀ γ, ((fun m ↦ (A m, B γ m)) <$> U).UniformOn Set.univ)
+    (pre : (Fin 2 → E) → StateT SimWorld Coins (Option Γ)) (ab : (Fin 2 → E) → StateT SimWorld Coins β)
+    (K : (Fin 2 → E) → Γ → E → StateT SimWorld Coins β) :
+    CloseS (StateT.lift U >>= fun m ↦ pre (A m) >>= fun x ↦ x.elim (ab (A m)) fun γ ↦ K (A m) γ (B γ m))
+      (StateT.lift (uniformFn LeanPcs.uniformElement 2) >>= fun o ↦ pre o >>= fun x ↦
+        x.elim (ab o) fun γ ↦ StateT.lift LeanPcs.uniformElement >>= K o γ) 0 := by
+  intro W
+  refine Close.of_exp_eq fun t ↦ ?_
+  have hV := uniformFn_uniformOn LeanPcs.uniformElement_uniformOn 2
+  simp only [StateT.run_bind, run_lift, bind_map_left, Exp_bind]
+  rw [Exp_univ hU, Exp_univ hV]
+  have hfib : ∀ o (r : Option Γ × SimWorld), ∑ m ∈ Finset.univ.filter (fun m ↦ A m = o),
+      Exp ((r.1.elim (ab o) fun γ ↦ K o γ (B γ m)).run r.2) t =
+      (Fintype.card M : Rat) / Fintype.card (Fin 2 → E) *
+        Exp ((r.1.elim (ab o) fun γ ↦ StateT.lift LeanPcs.uniformElement >>= K o γ).run r.2) t := by
+    rintro o ⟨_ | γ, S⟩
+    · have h := sum_of_uniform hU hA (fun o' ↦ if o' = o then Exp ((ab o).run S) t else 0)
+      dsimp only [Option.elim]
+      rw [Finset.sum_filter, h, Finset.sum_ite_eq']
+      simp
+    · have h := sum_of_uniform hU (hAB γ) (fun q ↦ if q.1 = o then Exp ((K o γ q.2).run S) t else 0)
+      dsimp only at h
+      dsimp only [Option.elim]
+      rw [Finset.sum_filter, h, Fintype.sum_prod_type]
+      simp only [StateT.run_bind, run_lift, bind_map_left, Exp_bind,
+        Exp_univ LeanPcs.uniformElement_uniformOn, Fintype.card_prod]
+      rw [Finset.sum_comm]
+      simp only [Finset.sum_ite_eq', Finset.mem_univ, ite_true]
+      push_cast
+      ring
+  have key : ∀ o, (∑ m ∈ Finset.univ.filter (fun m ↦ A m = o), Exp ((pre (A m)).run W) fun r ↦
+      Exp ((r.1.elim (ab (A m)) fun γ ↦ K (A m) γ (B γ m)).run r.2) t) =
+      (Fintype.card M : Rat) / Fintype.card (Fin 2 → E) * Exp ((pre o).run W) fun r ↦
+        Exp ((r.1.elim (ab o) fun γ ↦ StateT.lift LeanPcs.uniformElement >>= K o γ).run r.2) t := by
+    intro o
+    rw [sum_fiber_subst A (fun o m ↦ Exp ((pre o).run W) fun r ↦
+      Exp ((r.1.elim (ab o) fun γ ↦ K o γ (B γ m)).run r.2) t) o, ← Exp_sum,
+      Exp_congr _ fun r ↦ (hfib o r).trans (mul_comm _ _), Exp_mul_const, mul_comm]
+  rw [← Finset.sum_fiberwise Finset.univ A, Finset.sum_congr rfl fun o _ ↦ key o, ← Finset.mul_sum]
+  obtain ⟨m₀, -⟩ := hU.2.1
+  have : Nonempty M := ⟨m₀⟩
+  have hM : (Fintype.card M : Rat) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
+  field_simp
+
+/-- Three uniform values as two and one. -/
+theorem uniform_split3 {c : Coins (Fin 3 → E)} (h : c.UniformOn Set.univ) :
+    ((fun v ↦ ((fun i : Fin 2 ↦ v i.castSucc), v 2)) <$> c).UniformOn Set.univ := by
+  have hm := uniformOn_map h (f := fun v ↦ ((fun i : Fin 2 ↦ v i.castSucc), v 2)) fun v _ v' _ e ↦ by
+    simp only [Prod.mk.injEq] at e
+    funext j
+    fin_cases j
+    · exact congr_fun e.1 0
+    · exact congr_fun e.1 1
+    · exact e.2
+  rwa [Set.image_univ_of_surjective fun q ↦ ⟨![q.1 0, q.1 1, q.2], by
+    ext i
+    · fin_cases i <;> rfl
+    · rfl⟩] at hm
+
+/-! ## The attempt -/
+
+/-- The stack's OOD answers at points `pts`, as revealed values of the masked stack. -/
+def oodS (pts : List E × List E) (mS : Fin 16 → K) : Fin 2 → E :=
+  fun i ↦ reveal (2 ^ p.stackShape.n) (keyWeights p.stackShape.n pts.1 pts.2 i) (placeMask s.stack p.stackMaskAt mS)
+
+/-- **The attempt after the walk's hybrids**: the stack's OOD answers as revealed values. -/
+noncomputable def attemptD : StateT SimWorld Coins (Nat ⊕ FsView) := do
+  let mS ← StateT.lift (uniformFn LeanPcs.uniformWord 16)
+  if p.stackShape.Valid then do
+    let c ← simCommit p.stackShape
+    if OodGood p.stackShape.n p.stackMaskAt c.2.2 then
+      walkT p c.2.1 ⟨c.1, (oodS p s c.2.2 mS 0, oodS p s c.2.2 mS 1)⟩ c.2.2 (stackT p s mS)
+    else pure (.inl 1)
+  else pure (.inl 1)
+
+theorem attemptI_close_D (hrows : s.RowsHold) : CloseS (attemptI p s) (attemptD p s) (1 / 2 ^ 192) := by
+  unfold attemptI attemptD
+  refine CloseS.bind_right _ fun mS ↦ ?_
+  refine CloseS.ite _ (fun _ ↦ ?_) fun _ ↦ (CloseS.of_eq rfl).mono (by norm_num)
+  refine CloseS.bind_right_on _ (fun W ↦ simCommit_len _ W) fun c hc ↦ ?_
+  dsimp only
+  rw [commitOf_toWords _ _ _ _ hc.1 hc.2,
+    show reveal (2 ^ p.stackShape.n) (oodWeight p.stackShape.n c.2.2.1) (placeMask s.stack p.stackMaskAt mS) =
+      oodS p s c.2.2 mS 0 from rfl,
+    show reveal (2 ^ p.stackShape.n) (oodWeight p.stackShape.n c.2.2.2) (placeMask s.stack p.stackMaskAt mS) =
+      oodS p s c.2.2 mS 1 from rfl]
+  refine CloseS.ite _ (fun _ ↦ ?_) fun _ ↦ (CloseS.of_eq rfl).mono (by norm_num)
+  exact ((walkI_close_B p s hrows _ _ _ _).trans (walkB_close_T p s _ _ _ _)).mono (by norm_num)
+
+/-- **The joint step at the stack** (rank 6 at its points, then rank 9 at each walk). -/
+theorem attemptD_close_sim : CloseS (attemptD p s) (simAttempt p) 0 := by
+  unfold attemptD simAttempt simWalk walkT
+  by_cases hv : p.stackShape.Valid
+  · simp only [hv, ↓reduceIte]
+    refine ((CloseS.lift_comm _ _ _).trans (CloseS.bind_right (ε := 0) _ fun c ↦ ?_)).mono (by norm_num)
+    by_cases hg : OodGood p.stackShape.n p.stackMaskAt c.2.2
+    · simp only [hg, ↓reduceIte]
+      have hU := uniformFn_uniformOn LeanPcs.uniformWord_uniformOn 16
+      have hA : (oodS p s c.2.2 <$> uniformFn LeanPcs.uniformWord 16).UniformOn Set.univ :=
+        reveals_uniform (keyWeights p.stackShape.n c.2.2.1 c.2.2.2) s.stack p.stackMaskAt hg.2.2.1 hg.2.2.2
+      have hAB : ∀ γ : Pre p.stackShape.n p.stackMaskAt c.2.2,
+          ((fun mS ↦ (oodS p s c.2.2 mS, stackT p s mS γ.1.1)) <$> uniformFn LeanPcs.uniformWord 16).UniformOn
+            Set.univ := fun γ ↦ by
+        have h3 := uniform_split3 (reveals_uniform (stackWeights p.stackShape.n c.2.2.1 c.2.2.2
+          γ.1.1.stackWeight) s.stack p.stackMaskAt hg.2.2.1 γ.2.2.2.2.1)
+        rw [Functor.map_map] at h3
+        convert h3 using 2
+        funext mS
+        refine Prod.ext (funext fun i ↦ ?_) rfl
+        fin_cases i <;> rfl
+      have hj := joint_close (β := Nat ⊕ FsView) (Γ := Pre p.stackShape.n p.stackMaskAt c.2.2) hU (oodS p s c.2.2) hA (fun γ mS ↦ stackT p s mS γ.1.1) hAB
+        (fun o ↦ walkPre p ⟨c.1, (o 0, o 1)⟩ c.2.2) (fun _ ↦ pure (.inl 1))
+        (fun o γ T ↦ simKey p c.2.1 ⟨c.1, (o 0, o 1)⟩ c.2.2 γ.1.1 γ.1.2.1 γ.1.2.2 T)
+      exact hj
+    · simp only [hg, ↓reduceIte]
+      exact CloseS.lift_drop _ _
+  · simp only [hv, ↓reduceIte]
+    exact CloseS.lift_drop _ _
+
+/-- **One attempt**: the ideal world's and the simulator's are within `1/2^192`. -/
+theorem attempt_close (hrows : s.RowsHold) : CloseS (attemptI p s) (simAttempt p) (1 / 2 ^ 192) :=
+  ((attemptI_close_D p s hrows).trans (attemptD_close_sim p s)).mono (by norm_num)
+
 end ZkMode
 
 end
