@@ -86,12 +86,6 @@ def toIdeal : LazySlot → Option IdealEntry
 def idealState (s : List LazySlot × SimWorld) : SimWorld × List (Option IdealEntry) :=
   (s.2, s.1.map toIdeal)
 
-theorem toProbComp_pure {α : Type} (a : α) : (pure a : Rpm.Coins α).toProbComp = pure a := rfl
-
-theorem toProbComp_bind {α β : Type} (c : Rpm.Coins α) (f : α → Rpm.Coins β) :
-    (c >>= f).toProbComp = c.toProbComp >>= fun a ↦ (f a).toProbComp :=
-  Rpm.Free.interp_bind _ c f
-
 theorem toProbComp_handle (q : Rpm.Query) (world : SimWorld) :
     (zkSimulator.handle q world).toProbComp = world.run (askL q) := by
   have h := congrArg (fun x ↦ StateT.run x world) (liftState_handle q)
