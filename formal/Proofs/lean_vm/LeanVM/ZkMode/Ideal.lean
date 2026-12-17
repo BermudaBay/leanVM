@@ -8,6 +8,10 @@ public import LeanVM.ZkMode.Fs
 * `Keeps`, `Rerun`: a computation of `π` calls only, run again on a state that keeps its forward
   answers, returns what it returned and changes nothing; the OOD points are one
   (`rerun_oodPoints`).
+* `attemptI`: an attempt of the ideal world on the simulator's state (`attempt_ideal`).
+* The simulator, from the public side alone: `simAttempt` (`walkPre`, `simWalk`, `simKey`, `keyK`,
+  `keyTail`), `simTries`, `zkSim`.
+* `ideal_close_sim`: attempts within `ε` give worlds within `n ε`.
 -/
 
 @[expose] public section

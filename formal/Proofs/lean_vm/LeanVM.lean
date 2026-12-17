@@ -31,7 +31,7 @@ public import LeanVM.Pcs.Sound.Main
 public import LeanVM.Pcs.Complete.Theorem
 public import LeanVM.Pcs.Zk.Main
 public import LeanVM.Pcs.Zk.Env
-public import LeanVM.ZkMode.Reject
+public import LeanVM.ZkMode.Hybrid
 public import LeanVM.ZkMode.Rec
 
 public section
@@ -92,18 +92,6 @@ theorem LeanPcs.theorems_hold :
 /-- info: 'LeanPcs.theorems_hold' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms LeanPcs.theorems_hold
-
-/--
-info: 'ZkMode.zeroKnowledge_of_good' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms ZkMode.zeroKnowledge_of_good
-
-/--
-info: 'ZkMode.zeroKnowledge_of_uniform' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms ZkMode.zeroKnowledge_of_uniform
 
 /-- info: 'ZkMode.Rec.run_shape' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in

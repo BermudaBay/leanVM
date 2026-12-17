@@ -5,7 +5,18 @@ public import LeanVM.ZkMode.Ideal
 /-!
 # The zk proof's hybrids, per attempt
 
-From `attemptI` (the ideal world's attempt) to `simAttempt`, on the simulator's state (`CloseS`).
+From `attemptI` (the ideal world's attempt) to `simAttempt`, on the simulator's state (`CloseS`):
+
+| step | lemma | distance |
+| --- | --- | --- |
+| A: the claims' values revealed, the key claim's the verifier's (`keyI_close_A`) | completeness | `0` |
+| B: the key's OOD answers uniform (`keyIA_close_B`) | E, rank 6 | `0` |
+| S: the outer proof uniform (`keyIB_close_C`) | S | `1/2^192` |
+| P: the padded scalars uniform (`walkB_close_T`) | P | `0` |
+| the stack's OOD answers, then `T` (`attemptD_close_sim`, `joint_close`) | E, ranks 6 and 9 | `0` |
+
+`attempt_close` composes them; `zeroKnowledge_holds` adds Lemma Z in the environment
+(`zkReal_close_ideal`) and the attempts (`ideal_close_sim`).
 -/
 
 @[expose] public section
