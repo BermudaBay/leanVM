@@ -144,6 +144,9 @@ ZkMode.Extracted.appends_ring
 ZkMode.Extracted.products_appends
 ZkMode.Extracted.prepare_on_weight
 ZkMode.Extracted.prepare_on_stackWeight
+ZkMode.Extracted.stack_extracted
+ZkMode.Run.stackWeight_claim
+ZkMode.eqk_eq_eqEval
 ZkMode.Extracted.pad_ok
 ZkMode.Extracted.padAll_ok
 ZkMode.Extracted.pads_refine

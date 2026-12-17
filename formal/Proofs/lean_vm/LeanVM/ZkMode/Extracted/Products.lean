@@ -1019,20 +1019,47 @@ theorem prepare_on_weight (hE : EqTableTwin) (hV : EvaluateLanesTwin) (hR : Ring
     P.value = ∑ i ∈ range N, termsWeight (terms.val.map termOf) i * ofK (wK words i) := by
   rw [prepare_on_value _ (fun t _ ↦ products_appends hE hV hR fold words t) h, sum_termValue words N _ hN]
 
-/-- **The stack claim's value is `prepare_on`'s**: when the `Run`'s stack weight is `claimWeight` of term
-weights and the prover's terms are those terms scaled by `λ^t` then the mask's window (`claimWeight_terms`),
-`prepare_on`'s value reveals `r.stackWeight` on the words. With `hideWeights_of_extracted` at
-`wt t = termsWeight (ts t)` this makes the stack's weight the prover's terms. -/
+/-- **The stack claim's value is `prepare_on`'s**: when the prover's terms are the `Run`'s stack terms,
+`prepare_on`'s value reveals `r.stackWeight` on the words. -/
 theorem prepare_on_stackWeight (hE : EqTableTwin) (hV : EvaluateLanesTwin) (hR : RingSumsTwin) {r : Run}
-    {J : Nat} {lam : E} {ts : Fin J → List Term} {p : List E} {start : Nat} (hp : p.length = 4)
-    (hw : r.stackWeight = claimWeight lam (fun t ↦ termsWeight (ts t)) p start)
     {fold : Usize} {words : Slice U64} {terms : alloc.vec.Vec whir.terms.Term} {P : whir.terms.Prepared} {N : Nat}
-    (hterms : terms.val.map termOf =
-      (List.finRange J).flatMap (fun t ↦ (ts t).map (Term.smul (lam ^ t.val))) ++ [.window start p (lam ^ J)])
+    (hterms : terms.val.map termOf = r.stackTerms)
     (hN : ∀ t ∈ terms.val, (span t).1 + (span t).2 ≤ N) (h : whir.terms.prepare_on fold words terms = .ok P) :
     P.value = reveal N r.stackWeight (wK words) := by
-  rw [prepare_on_weight hE hV hR hN h, reveal, hterms, hw]
-  exact sum_congr rfl fun i _ ↦ by rw [claimWeight_terms lam ts hp]
+  rw [prepare_on_weight hE hV hR hN h, reveal, Run.stackWeight, hterms]
+
+/-- **The extracted stack and key, on the `Run`**: when the `Run`'s stack terms are the prover's terms,
+the claim's (`claimTerms`), and its points and masks the extracted ones, `masks_hide` on the extracted
+weights is `StackGood ∧ KeyGood` with the public rest (`Run.Good`'s ranks, `hideWeights_of_extracted`),
+and `prepare_on`'s value reveals `r.stackWeight`. -/
+theorem stack_extracted (hE : EqTableTwin) (hV : EvaluateLanesTwin) (hR : RingSumsTwin) {r : Run}
+    {stack key : Slice (alloc.vec.Vec E)}
+    {nS nK : Usize} {rootS rootK : verifier.hash.Digest} {atS atK : U64} {wsS wsK : Aeneas.Std.Array (alloc.vec.Vec E) 2#usize}
+    {zS zK : Aeneas.Std.Array (alloc.vec.Vec E) 2#usize} {z₀ z₁ y₀ y₁ : alloc.vec.Vec E}
+    (hS : lean_vm_zk.ood_mask_weights nS rootS atS = .ok wsS)
+    (hzS : lean_pcs_verifier.ood_points (UScalar.cast .U8 nS) rootS = .ok zS) (hzS' : zS.val = [z₀, z₁])
+    (hnS : z₀.val.length = nS.val ∧ z₁.val.length = nS.val) (hatS : atS.val % 16 = 0)
+    (hK : lean_vm_zk.ood_mask_weights nK rootK atK = .ok wsK)
+    (hzK : lean_pcs_verifier.ood_points (UScalar.cast .U8 nK) rootK = .ok zK) (hzK' : zK.val = [y₀, y₁])
+    (hnK : y₀.val.length = nK.val ∧ y₁.val.length = nK.val) (hatK : atK.val % 16 = 0)
+    {J placementsEnd : Nat} {lam : E} {ts : Fin J → List Term} {p : Slice E} {wc : alloc.vec.Vec E}
+    (hc : lean_vm_zk.claim_mask_weights (lam ^ J) p = .ok wc) (hp : p.val.length = 4)
+    (hw : ∀ t i, placementsEnd ≤ i → termsWeight (ts t) i = 0) (hpe : placementsEnd ≤ atS.val)
+    {fold : Usize} {words : Slice U64} {terms : alloc.vec.Vec whir.terms.Term} {P : whir.terms.Prepared} {N : Nat}
+    (hterms : terms.val.map termOf = claimTerms lam ts p.val atS.val)
+    (hrS : r.stackVars = nS.val ∧ r.stackOod = (z₀.val, z₁.val) ∧ r.stackMaskAt = atS.val ∧
+      r.stackTerms = terms.val.map termOf)
+    (hrK : r.keyVars = nK.val ∧ r.keyOod = (y₀.val, y₁.val) ∧ r.keyMaskAt = atK.val)
+    (hstack : stack.val = wsS.val ++ [wc]) (hkey : key.val = wsK.val) {b : Bool}
+    (hh : lean_vm_zk.masks_hide stack key = .ok b)
+    (hN : ∀ t ∈ terms.val, (span t).1 + (span t).2 ≤ N) (h : whir.terms.prepare_on fold words terms = .ok P) :
+    (StackGood r ∧ KeyGood r ↔ b = true ∧ r.stackOod.1.length = r.stackVars ∧
+      r.stackOod.2.length = r.stackVars ∧ r.stackMaskAt + 16 ≤ 2 ^ r.stackVars ∧
+      r.alpha ≠ 0 ∧ r.e₁ ≠ 0 ∧ r.e₂ ≠ 0 ∧ r.e₁ ≠ r.e₂) ∧
+    P.value = reveal N r.stackWeight (wK words) := by
+  obtain ⟨v1, v2, v3, v4⟩ := hrS
+  refine ⟨masks_hide_iff_good (hideWeights_of_extracted hS hzS hzS' hnS hatS hK hzK hzK' hnK hatK hc hp hw hpe
+    ⟨v1, v2, v3, v4.trans hterms⟩ hrK hstack hkey) hh, prepare_on_stackWeight hE hV hR v4.symm hN h⟩
 
 end ZkMode.Extracted
 

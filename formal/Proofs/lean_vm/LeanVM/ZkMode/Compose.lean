@@ -1,7 +1,6 @@
 module
 
-public import LeanVM.ZkMode.MaskRank
-public import LeanVM.ZkMode.Spartan
+public import LeanVM.ZkMode.Terms
 
 /-!
 # The zk proof's model: what the challenges fix, what the witness fixes
@@ -55,10 +54,10 @@ def dummyRow (uv : E × E) : Fin 3 → E := ![uv.1, uv.2, uv.1 * uv.2]
 
 /-- **What the statement, the shape and the challenges fix.** -/
 structure Run where
-  /-- The stack's variables, OOD points, claim weight `W` and mask place. -/
+  /-- The stack's variables, OOD points, claim terms (weight `W`, `Run.stackWeight`) and mask place. -/
   stackVars : Nat
   stackOod : List E × List E
-  stackWeight : Nat → E
+  stackTerms : List Term
   stackMaskAt : Nat
   /-- The key commitment's OOD points. -/
   keyOod : List E × List E
@@ -82,6 +81,15 @@ structure Run where
 namespace Run
 
 variable (r : Run)
+
+/-- The stack claim's weight `W`: its terms' (`termsWeight`). -/
+def stackWeight : Nat → E := termsWeight r.stackTerms
+
+/-- **Claim terms give `claimWeight`** (`claimWeight_terms`). -/
+theorem stackWeight_claim {r : Run} {J : Nat} {lam : E} {ts : Fin J → List Term} {p : List E} {start : Nat}
+    (h : r.stackTerms = claimTerms lam ts p start) (hp : p.length = 4) :
+    r.stackWeight = claimWeight lam (fun t ↦ termsWeight (ts t)) p start :=
+  funext fun i ↦ by rw [stackWeight, h, claimWeight_terms _ _ hp]
 
 /-- `eq(r, x)`. -/
 def eqr (x : Nat) : E := eqk (List.ofFn r.point) x
