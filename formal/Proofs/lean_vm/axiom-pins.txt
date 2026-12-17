@@ -120,4 +120,7 @@ ZkMode.Extracted.masks_full_rank_ood
 ZkMode.Extracted.masks_hide_good
 ZkMode.Extracted.masks_hide_iff_good
 ZkMode.Extracted.masks_hide_uniform
+ZkMode.Extracted.pad_ok
+ZkMode.Extracted.padAll_ok
+ZkMode.Extracted.pads_refine
 ZkMode.Extracted.pull_back_len
