@@ -62,12 +62,12 @@ theorem length_oodPoints {shape : Shape} {root : Digest256} {points : List E × 
 /-- **The opening beside the Merkle-lazy opening**, the coins of `prove` drawn first on both
 sides, from caches related with the leaves of level `0` planted and held by the real cache: the
 same proof, the caches related with the leaves recorded; or the log turns bad. -/
-theorem Coupled.prove {shape : Shape} (hvalid : shape.Valid) {first : Level} {rest : List Level}
+theorem Coupled.prove {e : List Bytes} {shape : Shape} (hvalid : shape.Valid) {first : Level} {rest : List Level}
     (hl : ladder shape.n shape.logInvRate = some (first :: rest))
     (words : Vector K (2 ^ shape.n)) {randomness : LaneRandomness K}
     (hr : randomness ∈ support (sampleCommitRandomness shape).toProbComp)
     (levels : Array (Array Digest256)) (commitment : Commitment) (ask : Ask shape.n) :
-    Coupled []
+    Coupled e
       (lazyOps.lift (Rpm.liftCoins (sampleProveRandomness shape)) >>= fun coins ↦
         proveWithHash lazyOps.hash lazyOps.perm
           (⟨words, randomness, commitment, ⟨first.logDomain,
@@ -75,11 +75,11 @@ theorem Coupled.prove {shape : Shape} (hvalid : shape.Valid) {first : Level} {re
               Committed shape) ask coins proverFuel)
       (lazyProve lazyOps shape commitment ⟨ask, ask.valueOf words⟩ levels (some randomness)
         fun _ ↦ words)
-      (fun c s ↦ CacheRel (leafContents first.logDomain
+      (fun c s ↦ CacheRel (e ++ leafContents first.logDomain
           (encodeFirst first (levelLanes first words.toArray randomness))) c s ∧
         LeavesIn c first.logDomain
           (encodeFirst first (levelLanes first words.toArray randomness)) levels)
-      fun proof r c s ↦ proof = r.1 ∧ CacheRel [] c s := by
+      fun proof r c s ↦ proof = r.1 ∧ CacheRel e c s := by
   simp only [proveWithHash, lazyProve, hl, Committed.askClaim, Option.mapM_some, bind_assoc,
     pure_bind, map_eq_bind_pure_comp, Function.comp_def]
   generalize hW : encodeFirst first (levelLanes first words.toArray randomness) = firstWord
@@ -87,39 +87,39 @@ theorem Coupled.prove {shape : Shape} (hvalid : shape.Valid) {first : Level} {re
       LeavesIn c first.logDomain firstWord levels → LeavesIn c' first.logDomain firstWord levels :=
     fun _ _ _ _ hc _ h ↦ h.mono hc
   -- the coins of `prove`
-  refine Coupled.bind (e₁ := leafContents first.logDomain firstWord)
+  refine Coupled.bind (e₁ := e ++ leafContents first.logDomain firstWord)
     (Coupled.coins _ _ _) (fun coins coins' ↦ ?_) fun _ ↦
       BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦
-        BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦ badKeeps_note_bind _ _
+        BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦ badKeeps_note_bind _ _ _
   refine Coupled.of_pre (P := coins = coins' ∧
     coins ∈ support (sampleProveRandomness shape).toProbComp) (fun c s h ↦ ⟨h.1, h.2.1⟩) ?_
   rintro ⟨rfl, hcoins⟩
   -- the out-of-domain points
-  refine Coupled.bind (e₁ := leafContents first.logDomain firstWord)
-    (mid := fun o o' c s ↦ (o = o' ∧ CacheRel (leafContents first.logDomain firstWord) c s ∧
+  refine Coupled.bind (e₁ := e ++ leafContents first.logDomain firstWord)
+    (mid := fun o o' c s ↦ (o = o' ∧ CacheRel (e ++ leafContents first.logDomain firstWord) c s ∧
       LeavesIn c first.logDomain firstWord levels) ∧
       o' ∈ support (oodPointsWith lazyOps.perm shape commitment.root))
     ((((Coupled.ofZ (isZ_oodPoints shape commitment.root) _).frame (isZ_oodPoints _ _)
       (I := fun c _ ↦ LeavesIn c first.logDomain firstWord levels) hmono).mono
         (fun c s h ↦ h.2.2) fun _ _ _ _ h ↦ ⟨h.1.1, h.1.2, h.2⟩).of_support)
     (fun o o' ↦ ?_) fun _ ↦
-      BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦ badKeeps_note_bind _ _
+      BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦ badKeeps_note_bind _ _ _
   refine Coupled.of_pre (P := o = o' ∧
     o' ∈ support (oodPointsWith lazyOps.perm shape commitment.root)) (fun c s h ↦ ⟨h.1.1, h.2⟩) ?_
   rintro ⟨rfl, hood⟩
   -- the seed
-  refine Coupled.bind (e₁ := leafContents first.logDomain firstWord)
-    (mid := fun sd sd' c s ↦ sd = sd' ∧ CacheRel (leafContents first.logDomain firstWord) c s ∧
+  refine Coupled.bind (e₁ := e ++ leafContents first.logDomain firstWord)
+    (mid := fun sd sd' c s ↦ sd = sd' ∧ CacheRel (e ++ leafContents first.logDomain firstWord) c s ∧
       LeavesIn c first.logDomain firstWord levels)
     (((Coupled.ofZ (isZ_claimSeed shape commitment _) _).frame (isZ_claimSeed _ _ _)
       (I := fun c _ ↦ LeavesIn c first.logDomain firstWord levels) hmono).mono
         (fun c s h ↦ h.1.2) fun _ _ _ _ h ↦ ⟨h.1.1, h.1.2, h.2⟩)
-    (fun sd sd' ↦ ?_) fun _ ↦ badKeeps_note_bind _ _
+    (fun sd sd' ↦ ?_) fun _ ↦ badKeeps_note_bind _ _ _
   refine Coupled.of_pre (P := sd = sd') (fun c s h ↦ h.1) ?_
   rintro rfl
   -- the leaves of level `0` recorded
-  refine Coupled.bind_right (e₁ := [])
-    (mid := fun _ c s ↦ CacheRel [] c s ∧
+  refine Coupled.bind_right (e₁ := e)
+    (mid := fun _ c s ↦ CacheRel e c s ∧
       TreesOK c s.2 [(⟨first.logDomain, firstWord, levels⟩, shape.lanes)])
     (Coupled.right_step (runL_note _) fun c s h ↦ Or.inr ⟨h.2.1.note, ?_⟩) (fun _ ↦ ?_)
     fun _ ↦ badKeeps (List.Sublist.refl _) _
@@ -139,7 +139,7 @@ theorem Coupled.prove {shape : Shape} (hvalid : shape.Valid) {first : Level} {re
   cases proof? with
   | none => exact Coupled.pure_pure fun c s h ↦ ⟨rfl, h.1⟩
   | some proof =>
-    refine Coupled.bind' ((Coupled.ofZ (isZ_pcsRun _ _) []).mono (fun c s h ↦ h.1)
+    refine Coupled.bind' ((Coupled.ofZ (isZ_pcsRun _ _) e).mono (fun c s h ↦ h.1)
       fun _ _ _ _ h ↦ h) fun res res' ↦ ?_
     refine Coupled.of_pre (P := res = res') (fun c s h ↦ h.1) ?_
     rintro rfl
@@ -161,11 +161,12 @@ theorem Coupled.map_right {α β δ : Type} {e : List Bytes} {X : OracleComp LSp
 /-- **Planting the tree of level `0`** beside building it, its leaves not recorded: from related
 caches, the trees have the same levels and the caches are related with the leaves planted, the
 real cache holding the leaf digests; or the log is bad with the leaves planted. -/
-theorem Coupled.plantFirstTree (height : ℕ) (word : Word) :
-    Coupled (leafContents height word) (LeanVM.Prover.buildTreeWithHash lazyOps.hash height word)
-      (plantLevels lazyOps height) (CacheRel [])
+theorem Coupled.plantFirstTree {e : List Bytes} (height : ℕ) (word : Word) :
+    Coupled (e ++ leafContents height word)
+      (LeanVM.Prover.buildTreeWithHash lazyOps.hash height word)
+      (plantLevels lazyOps height) (CacheRel e)
       fun tree levels c s ↦ tree = ⟨height, word, levels⟩ ∧
-        CacheRel (leafContents height word) c s ∧ LeavesIn c height word levels := by
+        CacheRel (e ++ leafContents height word) c s ∧ LeavesIn c height word levels := by
   intro σ c s hg
   rcases hg.plant_pre (L := leafContents height word) with hb | h
   · exact relTriple_of_bad (badKeeps (List.Sublist.refl _) (plantLevels lazyOps height) σ s hb)
@@ -173,18 +174,18 @@ theorem Coupled.plantFirstTree (height : ℕ) (word : Word) :
 
 /-- The Merkle-lazy opening records the leaves of level `0`: a log that is bad with them planted
 stays bad. -/
-theorem badKeeps_lazyProve {shape : Shape} {first : Level} {rest : List Level}
+theorem badKeeps_lazyProve {e : List Bytes} {shape : Shape} {first : Level} {rest : List Level}
     (hl : ladder shape.n shape.logInvRate = some (first :: rest)) (commitment : Commitment)
     (claim : AskClaim shape.n) (levels : Array (Array Digest256)) (randomness : LaneRandomness K)
     (words : Vector K (2 ^ shape.n)) :
-    BadKeeps (leafContents first.logDomain
-        (encodeFirst first (levelLanes first words.toArray randomness))) []
+    BadKeeps (e ++ leafContents first.logDomain
+        (encodeFirst first (levelLanes first words.toArray randomness))) e
       (lazyProve lazyOps shape commitment claim levels (some randomness) fun _ ↦ words) := by
   simp only [lazyProve, hl, Option.mapM_some, bind_assoc, pure_bind, map_eq_bind_pure_comp,
     Function.comp_def]
   exact BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦
     BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦
-      BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦ badKeeps_note_bind _ _
+      BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦ badKeeps_note_bind _ _ _
 
 /-- **The real game beside the Merkle-lazy game**: from related caches, the same bit; or the log
 turns bad. -/
@@ -216,14 +217,14 @@ theorem Coupled.game (distinguisher : AskDistinguisher) :
         BadKeeps (leafContents first.logDomain firstWord) []
           (lazyProve lazyOps choice.shape commitment claim levels (some randomness)
             fun _ ↦ choice.words) := fun commitment claim levels ↦
-      hW ▸ badKeeps_lazyProve hl commitment claim levels randomness choice.words
+      hW ▸ badKeeps_lazyProve (e := []) hl commitment claim levels randomness choice.words
     have hmono : ∀ (levels : Array (Array Digest256)) (c c' : RomCache) (l l' : List LazyEvent),
         c ≤ c' → l <+: l' → LeavesIn c first.logDomain firstWord levels →
           LeavesIn c' first.logDomain firstWord levels :=
       fun _ _ _ _ _ hc _ h ↦ h.mono hc
     -- the tree of level `0`
     refine Coupled.bind (e₁ := leafContents first.logDomain firstWord)
-      ((Coupled.plantFirstTree first.logDomain firstWord).mono (fun c s h ↦ h.2.2.2)
+      ((Coupled.plantFirstTree (e := []) first.logDomain firstWord).mono (fun c s h ↦ h.2.2.2)
         fun _ _ _ _ h ↦ h)
       (fun tree levels ↦ ?_) fun _ ↦
         BadKeeps.bind (badKeeps (List.Sublist.refl _) _) fun _ ↦
@@ -256,7 +257,7 @@ theorem Coupled.game (distinguisher : AskDistinguisher) :
     refine Coupled.of_pre (P := p = p') (fun c s h ↦ h.1) ?_
     rintro rfl
     -- the opening
-    have hprove := Coupled.prove hvalid hl choice.words hr levels
+    have hprove := Coupled.prove (e := []) hvalid hl choice.words hr levels
       ⟨(levels.getD first.logDomain #[]).getD 0 default,
         (multilinearEval (choice.words.toList.map ofK) o.1,
           multilinearEval (choice.words.toList.map ofK) o.2)⟩ p.1

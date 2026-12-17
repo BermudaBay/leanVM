@@ -369,28 +369,40 @@ theorem Coupled.coins (c : Rpm.Coins α) (e : List Bytes)
 /-! ## Recording a planted tree -/
 
 /-- The pending leaves once the leaves `L` are recorded are those with `L` planted. -/
-theorem pending_note (L : List Bytes) (log : List LazyEvent) (d : Bytes) :
-    Pending [] (log ++ [LazyEvent.planted L]) d ↔ Pending L log d := by
-  simp only [Pending, Planted, List.not_mem_nil, false_or, List.mem_append, List.mem_cons,
-    reduceCtorEq, or_false]
+theorem pending_note (e L : List Bytes) (log : List LazyEvent) (d : Bytes) :
+    Pending e (log ++ [LazyEvent.planted L]) d ↔ Pending (e ++ L) log d := by
+  simp only [Pending, Planted, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
+    reduceCtorEq]
   constructor
-  · rintro ⟨⟨event, hev | rfl, hd⟩, ho⟩
+  · rintro ⟨hd | ⟨event, hev | rfl, hd⟩, ho⟩
+    · exact ⟨Or.inl (Or.inl hd), ho⟩
     · exact ⟨Or.inr ⟨event, hev, hd⟩, ho⟩
+    · exact ⟨Or.inl (Or.inr hd), ho⟩
+  · rintro ⟨(hd | hd) | ⟨event, hev, hd⟩, ho⟩
     · exact ⟨Or.inl hd, ho⟩
-  · rintro ⟨hd | ⟨event, hev, hd⟩, ho⟩
-    · exact ⟨⟨_, Or.inr rfl, hd⟩, ho⟩
-    · exact ⟨⟨event, Or.inl hev, hd⟩, ho⟩
+    · exact ⟨Or.inr ⟨_, Or.inr rfl, hd⟩, ho⟩
+    · exact ⟨Or.inr ⟨event, Or.inl hev, hd⟩, ho⟩
+
+/-- The leaves of a log with `L` recorded, beside `e`, are a permutation of those of the log
+beside `e` and `L`. -/
+theorem leaves_note_perm (e L : List Bytes) (log : List LazyEvent) :
+    ((log ++ [LazyEvent.planted L]).flatMap LazyEvent.leaves ++ e).Perm
+      (log.flatMap LazyEvent.leaves ++ (e ++ L)) := by
+  simp only [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, LazyEvent.leaves,
+    List.append_nil, List.append_assoc]
+  exact List.Perm.append_left _ List.perm_append_comm
 
 /-- The bad event with the leaves `L` planted is the bad event once they are recorded. -/
-theorem BadX.note {L : List Bytes} {log : List LazyEvent} (h : BadX L log) :
-    BadX [] (log ++ [LazyEvent.planted L]) := by
+theorem BadX.note {e L : List Bytes} {log : List LazyEvent} (h : BadX (e ++ L) log) :
+    BadX e (log ++ [LazyEvent.planted L]) := by
   rcases h with ⟨data, before, after, rfl, hop, hpl⟩ | h
   · refine Or.inl ⟨data, before, after ++ [LazyEvent.planted L], by simp, hop, ?_⟩
     rcases hpl with hd | ⟨event, hev, hd⟩
-    · exact Or.inr ⟨LazyEvent.planted L, by simp, hd⟩
+    · rcases List.mem_append.mp hd with hd | hd
+      · exact Or.inl hd
+      · exact Or.inr ⟨LazyEvent.planted L, by simp, hd⟩
     · exact Or.inr ⟨event, List.mem_append_left _ hev, hd⟩
-  · refine Or.inr fun hnd ↦ h ?_
-    simpa [LazyEvent.leaves] using hnd
+  · exact Or.inr fun hnd ↦ h ((leaves_note_perm e L log).nodup_iff.mp hnd)
 
 /-- The opened leaves were planted before, after an event that opens none is logged. -/
 theorem opened_append_of_ne {log : List LazyEvent} {event : LazyEvent}
@@ -405,8 +417,8 @@ theorem opened_append_of_ne {log : List LazyEvent} {event : LazyEvent}
   · exact h before after' data h1
 
 /-- The caches stay related when the planted leaves `L` are recorded. -/
-theorem CacheRel.note {L : List Bytes} {c : RomCache} {s : RomCache × List LazyEvent}
-    (hg : CacheRel L c s) : CacheRel [] c (s.1, s.2 ++ [LazyEvent.planted L]) where
+theorem CacheRel.note {e L : List Bytes} {c : RomCache} {s : RomCache × List LazyEvent}
+    (hg : CacheRel (e ++ L) c s) : CacheRel e c (s.1, s.2 ++ [LazyEvent.planted L]) where
   other := hg.other
   same d hd := hg.same d (by rwa [pending_note] at hd)
   hidden d hd := hg.hidden d (by rwa [pending_note] at hd)
@@ -434,10 +446,10 @@ theorem pending_append_opened (e : List Bytes) (log : List LazyEvent) (d data : 
 
 /-- **Programming `H` at an opened leaf keeps the caches related**: the leaf was planted and the
 real cache holds its digest. -/
-theorem CacheRel.program {c : RomCache} {s : RomCache × List LazyEvent} (hg : CacheRel [] c s)
-    {data : Bytes} {u : Common.DigestBytes} (hc : c (.inl data) = some u)
+theorem CacheRel.program {e : List Bytes} {c : RomCache} {s : RomCache × List LazyEvent}
+    (hg : CacheRel e c s) {data : Bytes} {u : Common.DigestBytes} (hc : c (.inl data) = some u)
     (hpl : ∃ event ∈ s.2, data ∈ event.leaves) :
-    CacheRel [] c (s.1.cacheQuery (.inl data) u, s.2 ++ [LazyEvent.opened data]) where
+    CacheRel e c (s.1.cacheQuery (.inl data) u, s.2 ++ [LazyEvent.opened data]) where
   other x := by
     show c (.inr x) = (s.1.cacheQuery (.inl data) u) (.inr x)
     rw [QueryCache.cacheQuery_of_ne _ _ (by simp)]
@@ -475,18 +487,22 @@ theorem CacheRel.program {c : RomCache} {s : RomCache × List LazyEvent} (hg : C
 /-- **Before a tree is planted on the leaves `L`**, the log is bad with `L` planted, or the
 caches are related with `L` planted, the leaves of `L` are distinct and pending, and the real
 cache has no answer at them. -/
-theorem CacheRel.plant_pre {L : List Bytes} {c : RomCache} {s : RomCache × List LazyEvent}
-    (hg : CacheRel [] c s) :
-    BadX L s.2 ∨ (CacheRel L c s ∧ (∀ d ∈ L, Pending L s.2 d ∧ c (.inl d) = none) ∧ L.Nodup) := by
-  by_cases hb : BadX L s.2
+theorem CacheRel.plant_pre {e L : List Bytes} {c : RomCache} {s : RomCache × List LazyEvent}
+    (hg : CacheRel e c s) :
+    BadX (e ++ L) s.2 ∨ (CacheRel (e ++ L) c s ∧
+      (∀ d ∈ L, Pending (e ++ L) s.2 d ∧ c (.inl d) = none) ∧ L.Nodup) := by
+  by_cases hb : BadX (e ++ L) s.2
   · exact Or.inl hb
   refine Or.inr ?_
-  have hnd : (s.2.flatMap LazyEvent.leaves ++ L).Nodup := by
+  have hnd : (s.2.flatMap LazyEvent.leaves ++ (e ++ L)).Nodup := by
     by_contra h
     exact hb (Or.inr h)
   have hnp : ∀ d ∈ L, ¬ ∃ event ∈ s.2, d ∈ event.leaves := by
     rintro d hd ⟨event, hev, hde⟩
-    exact (List.nodup_append.mp hnd).2.2 d (List.mem_flatMap.mpr ⟨event, hev, hde⟩) d hd rfl
+    exact (List.nodup_append.mp hnd).2.2 d (List.mem_flatMap.mpr ⟨event, hev, hde⟩) d
+      (List.mem_append_right _ hd) rfl
+  have hne : ∀ d ∈ L, d ∉ e := fun d hd hde ↦
+    (List.nodup_append.mp (List.nodup_append.mp hnd).2.1).2.2 d hde d hd rfl
   have hno : ∀ d ∈ L, LazyEvent.opened d ∉ s.2 := by
     intro d hd hmem
     obtain ⟨before, after, heq⟩ := List.append_of_mem hmem
@@ -496,7 +512,7 @@ theorem CacheRel.plant_pre {L : List Bytes} {c : RomCache} {s : RomCache × List
     intro d hd hmem
     obtain ⟨before, after, heq⟩ := List.append_of_mem hmem
     exact hb (Or.inl ⟨d, before, after, heq, fun h ↦ hno d hd (heq ▸ List.mem_append_left _ h),
-      Or.inl hd⟩)
+      Or.inl (List.mem_append_right _ hd)⟩)
   have hcl : ∀ d ∈ L, s.1 (.inl d) = none := by
     intro d hd
     by_contra h
@@ -508,16 +524,19 @@ theorem CacheRel.plant_pre {L : List Bytes} {c : RomCache} {s : RomCache × List
     rw [hg.same d fun hp ↦ ?_]
     · exact hcl d hd
     · rcases hp.1 with h | h
-      · simp at h
+      · exact hne d hd h
       · exact hnp d hd h
-  refine ⟨⟨hg.other, fun d hd ↦ hg.same d fun hp ↦ hd ⟨hp.1.mono (List.nil_subset _)
+  refine ⟨⟨hg.other, fun d hd ↦ hg.same d fun hp ↦ hd ⟨hp.1.mono (List.subset_append_left _ _)
     (List.Subset.refl _), hp.2⟩, fun d hd ↦ ?_, hg.touched, hg.opened⟩,
-    fun d hd ↦ ⟨⟨Or.inl hd, hno d hd⟩, hc d hd⟩, hnd.sublist (List.sublist_append_right _ _)⟩
+    fun d hd ↦ ⟨⟨Or.inl (List.mem_append_right _ hd), hno d hd⟩, hc d hd⟩,
+    hnd.sublist ((List.sublist_append_right e L).trans (List.sublist_append_right _ _))⟩
   by_cases hdl : d ∈ L
   · exact hcl d hdl
   · refine hg.hidden d ⟨?_, hd.2⟩
     rcases hd.1 with h | h
-    · exact absurd h hdl
+    · rcases List.mem_append.mp h with h | h
+      · exact Or.inl h
+      · exact absurd h hdl
     · exact Or.inr h
 
 /-- `UInt64.ofNat ∘ Fin.val` enumerates the lanes. -/
@@ -805,9 +824,9 @@ theorem Coupled.plantTree (e : List Bytes) (height : ℕ) (word : Word) :
     exact ⟨rfl, hg', fun x hx ↦ by simpa using hl x hx⟩
 
 /-- Recording the leaves `L`, then anything, keeps a log that is bad with `L` planted bad. -/
-theorem badKeeps_note_bind (L : List Bytes) (g : Unit → OracleComp LSpec δ) :
-    BadKeeps L [] (lazyOps.note L >>= g) := by
-  refine BadKeeps.bind (e₁ := []) (fun σ s hb w hw ↦ ?_) fun b ↦ badKeeps (List.Sublist.refl _) _
+theorem badKeeps_note_bind (e L : List Bytes) (g : Unit → OracleComp LSpec δ) :
+    BadKeeps (e ++ L) e (lazyOps.note L >>= g) := by
+  refine BadKeeps.bind (e₁ := e) (fun σ s hb w hw ↦ ?_) fun b ↦ badKeeps (List.Sublist.refl _) _
   rw [runL_note, support_pure, Set.mem_singleton_iff] at hw
   subst hw
   exact hb.note
