@@ -40,7 +40,7 @@ extract() {
 R=verifier::zk::record
 extract crates/verifier verifier Verifier \
   --start-from "$R" --start-from verifier::zk::spartan --start-from verifier::zk::outer \
-  --opaque verifier::field --opaque verifier::transcript --opaque verifier::multilinear \
+  --opaque verifier::field --opaque verifier::transcript \
   --exclude "$R::RECORDER" --exclude "$R::with" --exclude "$R::record" --exclude "$R::hidden" \
   --exclude "$R::require_eq" --exclude "$R::require_nonzero" \
   --exclude "{impl core::fmt::Debug for _}" --exclude "{impl core::default::Default for _}" \
@@ -50,6 +50,7 @@ extract crates/verifier verifier Verifier \
   --exclude "{impl core::ops::arith::AddAssign<_> for $R::Sym}" \
   --exclude "{impl core::ops::arith::MulAssign<_> for $R::Sym}"
 extract crates/lean_vm_zk lean_vm_zk Zk --start-from lean_vm_zk::masks_full_rank --start-from lean_vm_zk::masks_hide \
+  --start-from lean_vm_zk::ood_mask_weights --start-from lean_vm_zk::claim_mask_weights \
   --opaque verifier --opaque lean_pcs_verifier
 extract crates/prover/fiat_shamir_prover fiat_shamir_prover Pads \
   --start-from fiat_shamir_prover::transcript::Pads::pad --opaque primitives

@@ -2,7 +2,6 @@ module
 
 public import Aeneas
 public import LeanVM.ZkMode.Extracted.Verifier.Types
-public import LeanVM.ZkMode.Spartan
 
 /-!
 # The extracted verifier's external functions
@@ -17,8 +16,7 @@ The sponge (absorbing, Keccak) is not extracted: the challenges are any stream. 
 `0` on every `u64`, as the Rust's `(log2_ceil(d) + 128).saturating_sub(192)` is; a grind of zero
 bits reads and checks nothing (`grind_check`).
 
-`verifier::multilinear::eq_kernel` is `eq(p, x)`'s table (`ZkMode.eqk`) over `x < 2^|p|`: its
-products go through `Scaled`, the field's table multiplication, inside the field as `E`'s are.
+`Scaled` multiplies by `r` through a table, inside the field as `E`'s arithmetic is: `r` itself.
 -/
 
 @[expose] public section
@@ -61,9 +59,7 @@ def transcript.Transcript.samples (t : transcript.Transcript) (n : Usize) :
   ok (.from (List.ofFn fun i : Fin n.val ↦ t.coins i) (by simp; scalar_tac),
     { t with coins := fun i ↦ t.coins (i + n.val) })
 
-def multilinear.eq_kernel (p : Slice field.E) : Result (alloc.vec.Vec field.E) :=
-  if h : 2 ^ p.length ≤ Usize.max then
-    ok (.from (List.ofFn fun x : Fin (2 ^ p.length) ↦ ZkMode.eqk p.val x) (by simpa using h))
-  else fail .panic
+def field.Scaled.new (r : field.E) : Result field.Scaled := ok r
+def field.Scaled.mul (t : field.Scaled) (a : field.E) : Result field.E := ok (a * t)
 
 end verifier

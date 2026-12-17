@@ -51,6 +51,114 @@ def require
   then ok (core.result.Result.Ok ())
   else ok (core.result.Result.Err error)
 
+/-- [verifier::multilinear::{verifier::multilinear::Scaler}::mul]:
+    Source: 'crates/verifier/src/multilinear.rs', lines 44:4-49:5 -/
+def multilinear.Scaler.mul
+  (self : multilinear.Scaler) (value : field.E) : Result field.E := do
+  match self with
+  | multilinear.Scaler.Table table => field.Scaled.mul table value
+  | multilinear.Scaler.Plain r => field.E.Insts.CoreOpsArithMulEE.mul value r
+
+/-- [verifier::multilinear::{verifier::multilinear::Scaler}::new]:
+    Source: 'crates/verifier/src/multilinear.rs', lines 35:4-41:5 -/
+def multilinear.Scaler.new
+  (r : field.E) (uses : Std.Usize) : Result multilinear.Scaler := do
+  if uses >= 256#usize
+  then let s ← field.Scaled.new r
+       ok (multilinear.Scaler.Table s)
+  else ok (multilinear.Scaler.Plain r)
+
+/-- [verifier::multilinear::eq_kernel]: loop body 1:
+    Source: 'crates/verifier/src/multilinear.rs', lines 17:8-22:9
+    Visibility: public -/
+@[rust_loop_body]
+def multilinear.eq_kernel_loop0_loop0.body
+  (half : Std.Usize) (scale : multilinear.Scaler) (out : alloc.vec.Vec field.E)
+  (v : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × Std.Usize) (alloc.vec.Vec
+    field.E))
+  := do
+  if v < half
+  then
+    let e ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice field.E) out v
+    let h ← multilinear.Scaler.mul scale e
+    let i ← half + v
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
+        out i
+    let out1 := index_mut_back h
+    let (e1, index_mut_back1) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
+        out1 v
+    let e2 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e1 h
+    let v1 ← v + 1#usize
+    let out2 := index_mut_back1 e2
+    ok (cont (out2, v1))
+  else ok (done out)
+
+/-- [verifier::multilinear::eq_kernel]: loop 1:
+    Source: 'crates/verifier/src/multilinear.rs', lines 17:8-22:9
+    Visibility: public -/
+@[rust_loop]
+def multilinear.eq_kernel_loop0_loop0
+  (out : alloc.vec.Vec field.E) (half : Std.Usize) (scale : multilinear.Scaler)
+  (v : Std.Usize) :
+  Result (alloc.vec.Vec field.E)
+  := do
+  loop
+    (fun (out1, v1) => multilinear.eq_kernel_loop0_loop0.body half scale out1
+      v1)
+    (out, v)
+
+/-- [verifier::multilinear::eq_kernel]: loop body 0:
+    Source: 'crates/verifier/src/multilinear.rs', lines 13:4-24:5
+    Visibility: public -/
+@[rust_loop_body]
+def multilinear.eq_kernel_loop0.body
+  (point : Slice field.E) (out : alloc.vec.Vec field.E) (k : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × Std.Usize) (alloc.vec.Vec
+    field.E))
+  := do
+  let i := Slice.len point
+  if k < i
+  then
+    let half ← 1#usize <<< k
+    let e ← Slice.index_usize point k
+    let scale ← multilinear.Scaler.new e half
+    let out1 ← multilinear.eq_kernel_loop0_loop0 out half scale 0#usize
+    let k1 ← k + 1#usize
+    ok (cont (out1, k1))
+  else ok (done out)
+
+/-- [verifier::multilinear::eq_kernel]: loop 0:
+    Source: 'crates/verifier/src/multilinear.rs', lines 13:4-24:5
+    Visibility: public -/
+@[rust_loop]
+def multilinear.eq_kernel_loop0
+  (point : Slice field.E) (out : alloc.vec.Vec field.E) (k : Std.Usize) :
+  Result (alloc.vec.Vec field.E)
+  := do
+  loop
+    (fun (out1, k1) => multilinear.eq_kernel_loop0.body point out1 k1)
+    (out, k)
+
+/-- [verifier::multilinear::eq_kernel]:
+    Source: 'crates/verifier/src/multilinear.rs', lines 9:0-26:1
+    Visibility: public -/
+def multilinear.eq_kernel
+  (point : Slice field.E) : Result (alloc.vec.Vec field.E) := do
+  let i := Slice.len point
+  let i1 ← 1#usize <<< i
+  let e ← field.E.ZERO
+  let out ← alloc.vec.from_elem_global field.E.Insts.CoreCloneClone e i1
+  let (_, index_mut_back) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E) out
+      0#usize
+  let e1 ← field.E.ONE
+  let out1 := index_mut_back e1
+  multilinear.eq_kernel_loop0 point out1 0#usize
+
 /-- [verifier::zk::outer::DUMMIES]
     Source: 'crates/verifier/src/zk/outer.rs', lines 17:0-17:29
     Visibility: public -/

@@ -33,6 +33,11 @@ def alloc.vec.Vec.Insts.CoreDefaultDefault (T : Type _) : core.default.Default
   default := alloc.vec.Vec.Insts.CoreDefaultDefault.default T
 }
 
+/-- [lean_vm_zk::MASK_VARS]
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 41:0-41:31
+    Visibility: public -/
+@[global_simps, irreducible] def MASK_VARS : Std.Usize := 4#usize
+
 /-- [lean_vm_zk::add_row]: loop body 0:
     Source: 'crates/lean_vm_zk/src/lib.rs', lines 1:0-108:5 -/
 @[rust_loop_body]
@@ -371,8 +376,131 @@ def masks_full_rank
   let i := alloc.vec.Vec.len rows1
   ok (rank = i)
 
+/-- [lean_vm_zk::scaled]: loop body 0:
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 126:4-129:5 -/
+@[rust_loop_body]
+def scaled_loop.body
+  (scale : verifier.field.E) (w : alloc.vec.Vec verifier.field.E)
+  (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec verifier.field.E) × Std.Usize)
+    (alloc.vec.Vec verifier.field.E))
+  := do
+  let i := alloc.vec.Vec.len w
+  if j < i
+  then
+    let e ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        verifier.field.E) w j
+    let e1 ← verifier.field.E.Insts.CoreOpsArithMulEE.mul scale e
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        verifier.field.E) w j
+    let j1 ← j + 1#usize
+    let w1 := index_mut_back e1
+    ok (cont (w1, j1))
+  else ok (done w)
+
+/-- [lean_vm_zk::scaled]: loop 0:
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 126:4-129:5 -/
+@[rust_loop]
+def scaled_loop
+  (scale : verifier.field.E) (w : alloc.vec.Vec verifier.field.E)
+  (j : Std.Usize) :
+  Result (alloc.vec.Vec verifier.field.E)
+  := do
+  loop
+    (fun (w1, j1) => scaled_loop.body scale w1 j1)
+    (w, j)
+
+/-- [lean_vm_zk::scaled]:
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 124:0-131:1 -/
+@[reducible]
+def scaled
+  (scale : verifier.field.E) (w : alloc.vec.Vec verifier.field.E) :
+  Result (alloc.vec.Vec verifier.field.E)
+  := do
+  scaled_loop scale w 0#usize
+
+/-- [lean_vm_zk::eq_on_mask]: loop body 0:
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 116:4-119:5 -/
+@[rust_loop_body]
+def eq_on_mask_loop.body
+  (high : verifier.field.E) (z : Slice verifier.field.E) («at» : Std.U64)
+  (high1 : verifier.field.E) (k : Std.Usize) :
+  Result (ControlFlow (verifier.field.E × Std.Usize) verifier.field.E)
+  := do
+  let i := Slice.len z
+  if k < i
+  then
+    let i1 ← «at» >>> k
+    let i2 ← lift (i1 &&& 1#u64)
+    let e ←
+      if i2 = 1#u64
+      then Slice.index_usize z k
+      else
+        do
+        let e1 ← Slice.index_usize z k
+        verifier.field.E.Insts.CoreOpsArithAddEE.add high e1
+    let high2 ← verifier.field.E.Insts.CoreOpsArithMulEE.mul high1 e
+    let k1 ← k + 1#usize
+    ok (cont (high2, k1))
+  else ok (done high1)
+
+/-- [lean_vm_zk::eq_on_mask]: loop 0:
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 116:4-119:5 -/
+@[rust_loop]
+def eq_on_mask_loop
+  (high : verifier.field.E) (z : Slice verifier.field.E) («at» : Std.U64)
+  (high1 : verifier.field.E) (k : Std.Usize) :
+  Result verifier.field.E
+  := do
+  loop
+    (fun (high2, k1) => eq_on_mask_loop.body high z «at» high2 k1)
+    (high1, k)
+
+/-- [lean_vm_zk::eq_on_mask]:
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 113:0-121:1 -/
+def eq_on_mask
+  (z : Slice verifier.field.E) («at» : Std.U64) :
+  Result (alloc.vec.Vec verifier.field.E)
+  := do
+  let high ← verifier.field.E.ONE
+  let high1 ← eq_on_mask_loop high z «at» high MASK_VARS
+  let s ←
+    core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
+      verifier.field.E) z { «end» := MASK_VARS }
+  let v ← verifier.multilinear.eq_kernel s
+  scaled high1 v
+
+/-- [lean_vm_zk::ood_mask_weights]:
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 135:0-138:1
+    Visibility: public -/
+def ood_mask_weights
+  (n : Std.Usize) (root : verifier.hash.Digest) («at» : Std.U64) :
+  Result (Array (alloc.vec.Vec verifier.field.E) 2#usize)
+  := do
+  let i ← lift (UScalar.cast .U8 n)
+  let z ← lean_pcs_verifier.ood_points i root
+  let v ← Array.index_usize z 0#usize
+  let s := alloc.vec.Vec.deref v
+  let v1 ← eq_on_mask s «at»
+  let v2 ← Array.index_usize z 1#usize
+  let s1 := alloc.vec.Vec.deref v2
+  let v3 ← eq_on_mask s1 «at»
+  ok (Array.make 2#usize [ v1, v3 ])
+
+/-- [lean_vm_zk::claim_mask_weights]:
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 142:0-144:1
+    Visibility: public -/
+def claim_mask_weights
+  (scale : verifier.field.E) (p : Slice verifier.field.E) :
+  Result (alloc.vec.Vec verifier.field.E)
+  := do
+  let v ← verifier.multilinear.eq_kernel p
+  scaled scale v
+
 /-- [lean_vm_zk::masks_hide]:
-    Source: 'crates/lean_vm_zk/src/lib.rs', lines 135:0-137:1
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 149:0-151:1
     Visibility: public -/
 def masks_hide
   (stack : Slice (alloc.vec.Vec verifier.field.E))

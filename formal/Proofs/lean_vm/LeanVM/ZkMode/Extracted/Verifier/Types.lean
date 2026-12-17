@@ -53,6 +53,13 @@ inductive VerifierError where
 | ZkShape : VerifierError
 | ZkHiding : VerifierError
 
+/-- [verifier::multilinear::Scaler]
+    Source: 'crates/verifier/src/multilinear.rs', lines 29:0-32:1 -/
+@[discriminant isize]
+inductive multilinear.Scaler where
+| Table : field.Scaled → multilinear.Scaler
+| Plain : field.E → multilinear.Scaler
+
 /-- [verifier::zk::outer::KeyShape]
     Source: 'crates/verifier/src/zk/outer.rs', lines 21:0-25:1
     Visibility: public -/
