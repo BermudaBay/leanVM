@@ -240,7 +240,7 @@ theorem outer_verify_walk {tr tr' : transcript.Transcript} {r r' : zk.record.Rec
     {r₀ : Rec.Recorder} {env env' : List Rec.Sym} (h₀ : r₀.nodes = [] ∧ r₀.aux = [] ∧ r₀.keys = none)
     (hrun : Rec.run sH env r₀ p = some (env', lift r)) (R : Run) (hrows : R.rows = r.rows.val.length)
     (hpad : R.padded = sh.hidden.val + sh.aux.val) (hrounds : R.rounds = Rec.logRows (R.rows + 2))
-    (hrec : ∀ x k, R.record x k = affOf (lift r').nodes sh.hidden.val R.padded (sideAt (rowOf r' x) k))
+    (hrec : ∀ x k, R.record x k = affOf (lift r).nodes sh.hidden.val R.padded (sideAt (rowOf r x) k))
     (htau : ∀ i, R.tau i = tr.coins i) (halpha : R.alpha = tr.coins R.rounds)
     (hpoint : ∀ i, R.point i = tr.coins (i + 1 + R.rounds))
     (hgamma : R.gamma = tr.coins (R.rounds + 1 + R.rounds)) (o : OuterView R.rounds)
