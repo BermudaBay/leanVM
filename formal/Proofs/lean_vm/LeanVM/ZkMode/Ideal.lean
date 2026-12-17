@@ -346,11 +346,11 @@ theorem keyPart_ideal (h : Nat) (lvS : Array (Array Digest256)) (mS : Fin 16 →
     · simp only [interp_bind', interp_liftEnv, StateT.run_bind, run_onSim, bind_map_left, map_bind]
       refine bind_congr fun fin ↦ ?_
       rw [Free.interp_ask, idealAnswer_prove ((List.getElem?_append_left (by omega)).trans hS)]
-      simp only [bind_map_left, map_bind]
+      simp only [bind_map_left]
       refine bind_congr fun pS ↦ ?_
       rw [Free.interp_ask, idealAnswer_prove' (n := (w.run p.stackShape.n p.stackMaskAt ptsS oc c.1.2.2
         fin.1.1).keyVars) (getElem?_set_append _ _ hlen) rfl]
-      simp only [bind_map_left, map_bind]
+      simp only [bind_map_left]
       refine bind_congr fun pK ↦ ?_
       exact abort_eq _ _ (by simp [hlen, used])
     · exact abort_eq _ _ (by simp [hlen, used])
