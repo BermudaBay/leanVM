@@ -71,17 +71,22 @@ def EnvComp.CommitsAtMost {α : Type} (env : EnvComp α) (k : Nat) : Prop :=
 /-! ## The real world -/
 
 /-- A handle of the honest prover: its committed words while unopened. -/
-abbrev RealHandle : Type := Option ((shape : Shape) × Prover.Committed shape)
+abbrev RealHandle : Type := Option ((shape : Shape) × LeanPcs.Prover.Committed shape)
 
-/-- **The honest prover's answers** over the model's `π`: a commitment with fresh coins at a valid
-shape (`Prover.commit`), the opening of an unopened handle with fresh coins (`proveWithHash`, Keccak-256
-over `π`), which closes the handle. -/
-def realAnswer : (q : EnvQuery) → StateT (List RealHandle) Rpm.Comp q.Answer
-  | .base q => StateT.lift (Rpm.Free.ask q)
+section With
+
+variable {m : Type → Type} [Monad m] (H : Bytes → m Digest256) (F : KeccakState → m KeccakState)
+  (lift : ∀ {α : Type}, Rpm.Comp α → m α)
+
+/-- **The honest prover's answers, its hash and permutation given**, in any monad: a commitment
+with fresh coins at a valid shape (`Prover.commitWithHash`), the opening of an unopened handle with
+fresh coins (`Prover.proveWithHash`), which closes the handle. -/
+def realAnswerWith : (q : EnvQuery) → StateT (List RealHandle) m q.Answer
+  | .base q => StateT.lift (lift (Rpm.Free.ask q))
   | .commit shape words => fun handles ↦
     if shape.Valid then do
-      let randomness ← Rpm.liftCoins (sampleCommitRandomness shape)
-      match ← Prover.commit Rpm.queryPermutation shape words randomness with
+      let randomness ← lift (Rpm.liftCoins (sampleCommitRandomness shape))
+      match ← LeanPcs.Prover.commitWithHash H F shape words randomness with
       | none => pure (none, handles ++ [none])
       | some committed => pure (some committed.commitment, handles ++ [some ⟨shape, committed⟩])
     else pure (none, handles ++ [none])
@@ -89,16 +94,22 @@ def realAnswer : (q : EnvQuery) → StateT (List RealHandle) Rpm.Comp q.Answer
     match handles[handle]? with
     | some (some ⟨shape, committed⟩) =>
       if h : n = shape.n then do
-        let coins ← Rpm.liftCoins (sampleProveRandomness shape)
-        let proof ← Prover.proveWithHash (keccak256With Rpm.queryPermutation) Rpm.queryPermutation
-          committed (h ▸ ask) coins proverFuel
+        let coins ← lift (Rpm.liftCoins (sampleProveRandomness shape))
+        let proof ← LeanPcs.Prover.proveWithHash H F committed (h ▸ ask) coins proverFuel
         pure (proof, handles.set handle none)
       else pure (none, handles)
     | _ => pure (none, handles)
 
-/-- **The real world of an environment**, over the lazily sampled permutation. -/
-def realEnv (env : EnvComp Bool) : Rpm.Comp Bool :=
-  (env.interp realAnswer).run' []
+/-- The real world of an environment, its hash and permutation given. -/
+def realEnvWith (env : EnvComp Bool) : m Bool :=
+  (env.interp (realAnswerWith H F lift)).run' []
+
+end With
+
+/-- **The real world of an environment**: the honest prover with Keccak-256 over the model's `π`,
+over the lazily sampled permutation. -/
+abbrev realEnv (env : EnvComp Bool) : Rpm.Comp Bool :=
+  realEnvWith (keccak256With Rpm.queryPermutation) Rpm.queryPermutation (fun c ↦ c) env
 
 /-! ## The ideal world -/
 
