@@ -1,29 +1,36 @@
 # zk mode: the model and the Rust
 
 `zeroKnowledge_holds` (`Hybrid.lean`) is proved of a model of the review branch's Rust
-(`zk-mode-114ddac`, 1bdcfd3; the Fiat–Shamir order below against `zk-mode-1dc2549`). This note says
+(`zk-mode-114ddac`, 1bdcfd3; the Fiat–Shamir order against `zk-mode-1dc2549`). This note says
 what ties the model to the Rust and what stays modelled. Paths below are the review branch's.
 
 ## The theorem
 
 The zk proof is an environment of Lemma Z (`Fs.lean`): at most `n` attempts, each committing the
-masked stack, reading the walk's, the outer proof's and `δ`'s challenges by calls of `π`
-(`Proto.walk`, `Proto.outer`, `Proto.final`: any computations of the model), sending the padded
-scalars and the outer proof, committing the masked key vector and opening both commitments; an
-attempt gives up when a predicate of `Run.Good` fails. The simulator (`simAttempt`, `zkSim`) is given
+masked stack, running the walk, which reads each hidden padded scalar `x + k` between its challenges
+(`Proto.walk`, an `MComp`: a stage that reads messages on its contexts between its calls of `π`;
+the witness's value `x` is any function of the context at the read, `FsSecret.hidden`), sending the
+auxiliary scalars, running the outer proof per message (`Proto.outer`, an `OuterFs`: `τ`, the mask's
+sum, `α`, each round's message then `r_i`, the sides, `γ`, each challenge any computation of the
+model on the transcript so far), committing the masked key vector, reading `δ` (`Proto.final`) and
+opening both commitments; an attempt gives up when a predicate of `Run.Good` fails: `α ≠ 0` as `α`
+is drawn, `challenges_hide`'s and the stack's rank before the sides. The simulator (`simAttempt`, `zkSim`) is given
 the public side `Proto` alone and programs `π`. For a distinguisher of `Q_D` calls, the two worlds are
 within
 
   `zkModeBound (n A + Q_D) n = (Q + n 2^35)^2 / 2^508 + 2 n (Q + n 2^36) / 2^188 + n / 2^192`,
 
-`Q = n A + Q_D`, `A = p.attemptCalls = 2 n_S + walk + outer + 2 n_K + final` the calls of one attempt
+`Q = n A + Q_D`, `A = p.attemptCalls = 2 n_S + walk + (τ + α + l_max r + γ) + 2 n_K + final` the calls of one attempt
 (`attempt_calls`: the stack's and the key's OOD coordinates, the stages' calls, which `Proto` bounds;
 commitments and openings are the environment's, counted by Lemma Z): Lemma Z inside the environment (`envZeroKnowledge`, `2 n` commitments), then per
 attempt (`attempt_close`, `Hybrid.lean`) the hybrids A (the key claim's value the verifier's,
-completeness), B (the key's OOD answers, rank 6), S (the outer proof, `1/2^192`), P (the padded
-scalars) and the joint step (the stack's OOD answers by rank 6 at its points, then `T` by rank 9 at
-each walk). The one hypothesis on the witness is its validity, `FsSecret.Valid`: the record holds
-at the padded scalars' values at every walk the walk stage returns. (It replaced `RowsHold`, which
+completeness), B (the key's OOD answers, rank 6), P for the auxiliary scalars, S per message
+(`outerFs_close`, `1/2^192`: the mask's sum by `g_c`; each round by its own mask pair, drawn as the
+round is read, `rounds_lazy`, then `rounds_adaptive`; the sides by the dummy rows), P per message
+(`padded_adaptive`: each hidden scalar read, its key fresh) and the joint step (the stack's OOD
+answers by rank 6 at its points, then `T` by rank 9 at each walk). The one hypothesis on the witness
+is its validity, `FsSecret.Valid`: the record holds at the padded scalars' values at every walk and
+reads the walk stage returns. (It replaced `RowsHold`, which
 asked it of every `Walk`, a record `1 · 1 = 0` among them, and so held of no witness.)
 
 ## Lemma Rec, the prover's side (`Rec.lean`)
@@ -197,25 +204,3 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
 * The thread-local wrappers and operator impls of the recorder, one call each into the extracted
   methods (a thread-local is outside Aeneas's subset).
 * The extraction itself: Charon and Aeneas, trusted.
-* The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
-  ones as `x + k`, as it reads them (`Transcript::next_scalar`, `crates/verifier/src/transcript.rs:232`),
-  between the walk's challenges, and the outer proof's challenges follow its messages: `τ`, the
-  mask's sum, `α`, each round's polynomial then `r_i`, the sides, then `γ`
-  (`crates/verifier/src/zk/spartan.rs:67-88`). The model reads the walk's challenges on the stack's
-  commitment (`Proto.walk`), sends the padded scalars after it, and reads all of `τ, α, r, γ` in one
-  stage on the sent scalars (`Proto.outer`), before the outer proof. The challenges see the sent
-  scalars, as in the Rust, but not interleaved. Not modelled because each interleaving needs the
-  hybrids per message, on a stage that sends and calls `π` in turn: Lemma P per scalar (its key is
-  fresh) and Lemma S per round (each round's Libra mask is fresh, `libraMessages`), with the sides
-  last. The adaptive forms are proved per message on a stage that reads messages between its
-  challenges (`Adaptive.lean`): `padded_adaptive` (each `x(ctx) + k`, its key fresh) and
-  `rounds_adaptive` (each round, its mask pair fresh, where `α ≠ 0`); `zeroKnowledge_holds` does
-  not use them yet: its stages still read in the coarse order. Two steps remain to use them:
-  (1) the prover's value of a hidden scalar as a function of the walk's context, not of the finished
-  walk (`FsSecret.values`), and the walk stage an `MComp`; (2) for the rounds, the Libra mask drawn
-  whole before the mask sum must be drawn a pair per round (a lazy-sampling exchange past the
-  stage's calls, after hybrid B leaves the mask only in the messages; the mask sum is uniform by
-  `g_c`). `α ≠ 0` is known before the rounds are absorbed, as `rounds_adaptive`'s `ReadsOn` asks:
-  the Rust's verifier rejects, and its prover gives up the attempt, as `α` is drawn
-  (`verify_refines`: an accepted proof has `α ≠ 0` before the rounds are read), and
-  `challenges_hide` checks `e₁, e₂` after them (`challenges_hide_refines`).

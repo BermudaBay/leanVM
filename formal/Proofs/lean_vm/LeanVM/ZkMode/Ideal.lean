@@ -9,7 +9,7 @@ public import LeanVM.ZkMode.Fs
   answers, returns what it returned and changes nothing; the OOD points are one
   (`rerun_oodPoints`).
 * `attemptI`: an attempt of the ideal world on the simulator's state (`attempt_ideal`).
-* The simulator, from the public side alone: `simAttempt` (`walkPre`, `simWalk`, `simKey`, `keyK`,
+* The simulator, from the public side alone: `simAttempt` (`preSim`, `outerSim`, `simWalk`, `keyK`,
   `keyTail`), `simTries`, `zkSim`.
 * `ideal_close_sim`: attempts within `ε` give worlds within `n ε`.
 -/
@@ -297,48 +297,49 @@ theorem run_lift {α : Type} (c : Coins α) (W : SimWorld) :
   simp only [StateT.lift, StateT.run, map_eq_bind_pure_comp]
   rfl
 
-variable (p : Proto) (s : FsSecret)
+variable (p : Proto) (s : FsSecret p.Ctx)
 
 /-- **The key's part in the ideal world**, on the simulator's state: `keyPart` with the stack's
 handle's levels `lvS`. -/
 noncomputable def keyI (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) (w : Walk) (keys : Fin w.padded → E) (oc : OuterCh w.rounds) :
+    (ptsS : List E × List E) (F : Full p.Ctx p.stackShape.n p.stackMaskAt ptsS) :
     StateT SimWorld Coins (Nat ⊕ FsView) := do
   let n := p.stackShape.n
+  let w := F.pre.1.1
+  let sent := F.pre.1.2.1
+  let oc := F.pre.1.2.2.1
+  let o := F.pre.1.2.2.2
   let r₀ := w.run n p.stackMaskAt ptsS oc ([], []) 0
   let shK : LeanPcs.Shape := ⟨r₀.keyVars, p.keyRate⟩
-  let g ← StateT.lift (libraMask w.rounds)
-  let d ← StateT.lift dummies
-  let o := (s.at w n p.stackMaskAt ptsS oc ([], []) 0).outer mS g d
+  let keys := sent + s.vals mS w F.log
   let mK ← StateT.lift (uniformFn LeanPcs.uniformWord 16)
-  let wdK := toWords r₀.keyVars (placeMask (r₀.keyWords g d keys) r₀.keyMaskAt mK)
+  let wdK := toWords r₀.keyVars (placeMask (r₀.keyWords F.g F.d keys) r₀.keyMaskAt mK)
   if shK.Valid then do
     let c ← simCommit shK
     let cK := commitOf c.1 wdK c.2.2
     if KeyGood (w.run n p.stackMaskAt ptsS oc c.2.2 0) then do
-      let fin ← sim (p.final cS w (s.values w mS + keys) oc o cK)
+      let fin ← sim (p.final cS w sent oc o cK)
       let r := w.run n p.stackMaskAt ptsS oc c.2.2 fin.1
       let askS : Ask n := .weighted (toWeight n w.stackWeight) w.binding
       let pS ← simProve lvS p.stackShape cS
         ⟨askS, askS.valueOf (toWords n (placeMask s.stack p.stackMaskAt mS))⟩
       let askK : Ask shK.n := .weighted (toWeight r.keyVars r.keyWeight) fin.2
       let pK ← simProve c.2.1 shK cK ⟨askK, askK.valueOf wdK⟩
-      pure (.inr ⟨cS, w, reveal (2 ^ n) w.stackWeight (placeMask s.stack p.stackMaskAt mS), pS,
-        s.values w mS + keys, o, cK, pK⟩)
+      pure (.inr ⟨cS, w, reveal (2 ^ n) w.stackWeight (placeMask s.stack p.stackMaskAt mS), pS, sent, o, cK, pK⟩)
     else pure (.inl 2)
   else pure (.inl 2)
 
 theorem keyPart_ideal (h : Nat) (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) (w : Walk) (keys : Fin w.padded → E) (oc : OuterCh w.rounds) (W : SimWorld)
+    (ptsS : List E × List E) (F : Full p.Ctx p.stackShape.n p.stackMaskAt ptsS) (W : SimWorld)
     (hs : List (Option IdealEntry)) (hlen : hs.length = h + 1)
     (hS : hs[h]? = some (some ⟨p.stackShape, toWords p.stackShape.n (placeMask s.stack p.stackMaskAt mS),
       cS, lvS⟩)) :
-    (fun r ↦ (r.1, r.2.1, r.2.2.length)) <$> ((keyPart p s h mS cS ptsS w keys oc).interp idealAnswer).run (W, hs) =
-      (fun r ↦ (r.1, r.2, h + used r.1)) <$> (keyI p s lvS mS cS ptsS w keys oc).run W := by
+    (fun r ↦ (r.1, r.2.1, r.2.2.length)) <$> ((keyPart p s h mS cS ptsS F).interp idealAnswer).run (W, hs) =
+      (fun r ↦ (r.1, r.2, h + used r.1)) <$> (keyI p s lvS mS cS ptsS F).run W := by
   unfold keyPart keyI
   simp only [envCoins, interp_bind', interp_liftEnv, sim_liftCoins, StateT.run_bind, run_onSim, run_lift,
     bind_map_left, map_bind]
-  refine bind_congr fun g ↦ bind_congr fun d ↦ bind_congr fun mK ↦ ?_
+  refine bind_congr fun mK ↦ ?_
   split_ifs with hv
   · rw [Free.interp_ask, idealAnswer_commit hv, bind_map_left]
     simp only [StateT.run_bind, map_bind]
@@ -352,8 +353,8 @@ theorem keyPart_ideal (h : Nat) (lvS : Array (Array Digest256)) (mS : Fin 16 →
       rw [Free.interp_ask, idealAnswer_prove ((List.getElem?_append_left (by omega)).trans hS)]
       simp only [bind_map_left]
       refine bind_congr fun pS ↦ ?_
-      rw [Free.interp_ask, idealAnswer_prove' (n := (w.run p.stackShape.n p.stackMaskAt ptsS oc c.1.2.2
-        fin.1.1).keyVars) (getElem?_set_append _ _ hlen) rfl]
+      rw [Free.interp_ask, idealAnswer_prove' (n := (F.pre.1.1.run p.stackShape.n p.stackMaskAt ptsS
+        F.pre.1.2.2.1 c.1.2.2 fin.1.1).keyVars) (getElem?_set_append _ _ hlen) rfl]
       simp only [bind_map_left]
       refine bind_congr fun pK ↦ ?_
       exact abort_eq _ _ (by simp [hlen, used])
@@ -362,36 +363,16 @@ theorem keyPart_ideal (h : Nat) (lvS : Array (Array Digest256)) (mS : Fin 16 →
     rw [pure_bind]
     exact abort_eq _ _ (by simp [hlen, used])
 
-/-- **The walk's part in the ideal world**, on the simulator's state. -/
-noncomputable def walkI (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) : StateT SimWorld Coins (Nat ⊕ FsView) := do
-  let w ← sim (p.walk cS)
-  let keys ← StateT.lift (uniformFn LeanPcs.uniformElement w.padded)
-  let oc ← sim (p.outer cS w (s.values w mS + keys))
-  if StackGood (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0) then keyI p s lvS mS cS ptsS w keys oc
-  else pure (.inl 1)
-
-theorem walkPart_ideal (h : Nat) (lvS : Array (Array Digest256)) (mS : Fin 16 → K) (cS : Commitment)
-    (ptsS : List E × List E) (W : SimWorld) (hs : List (Option IdealEntry)) (hlen : hs.length = h + 1)
-    (hS : hs[h]? = some (some ⟨p.stackShape, toWords p.stackShape.n (placeMask s.stack p.stackMaskAt mS),
-      cS, lvS⟩)) :
-    (fun r ↦ (r.1, r.2.1, r.2.2.length)) <$> ((walkPart p s h mS cS ptsS).interp idealAnswer).run (W, hs) =
-      (fun r ↦ (r.1, r.2, h + used r.1)) <$> (walkI p s lvS mS cS ptsS).run W := by
-  unfold walkPart walkI
-  simp only [envCoins, interp_bind', interp_liftEnv, sim_liftCoins, StateT.run_bind, run_onSim, run_lift,
-    bind_map_left, map_bind]
-  refine bind_congr fun w ↦ bind_congr fun keys ↦ bind_congr fun oc ↦ ?_
-  split_ifs
-  · exact keyPart_ideal p s h lvS mS cS ptsS w.1 keys oc.1 oc.2 hs hlen hS
-  · exact abort_eq _ _ (by simp [hlen, used])
-
 /-- **One proof in the ideal world**, on the simulator's state. -/
 noncomputable def attemptI : StateT SimWorld Coins (Nat ⊕ FsView) := do
   let mS ← StateT.lift (uniformFn LeanPcs.uniformWord 16)
   if p.stackShape.Valid then do
     let c ← simCommit p.stackShape
     let cS := commitOf c.1 (toWords p.stackShape.n (placeMask s.stack p.stackMaskAt mS)) c.2.2
-    if OodGood p.stackShape.n p.stackMaskAt c.2.2 then walkI p s c.2.1 mS cS c.2.2 else pure (.inl 1)
+    if OodGood p.stackShape.n p.stackMaskAt c.2.2 then do
+      let x ← sim (preReal p s mS cS c.2.2)
+      x.elim (pure (.inl 1)) (keyI p s c.2.1 mS cS c.2.2)
+    else pure (.inl 1)
   else pure (.inl 1)
 
 /-- **The unfolding**: the ideal world's run of an attempt from handles `h`, read on the simulator's
@@ -411,7 +392,11 @@ theorem attempt_ideal (h : Nat) (W : SimWorld) (hs : List (Option IdealEntry)) (
     erw [hc]
     rw [pure_bind]
     split_ifs
-    · exact walkPart_ideal p s h _ mS _ _ _ _ (by simp [hlen]) (by simp [hlen])
+    · simp only [interp_bind', interp_liftEnv, StateT.run_bind, run_onSim, bind_map_left, map_bind]
+      refine bind_congr fun x ↦ ?_
+      rcases x with ⟨_ | F, W'⟩
+      · exact abort_eq _ _ (by simp [hlen, used])
+      · exact keyPart_ideal p s h _ mS _ _ F _ _ (by simp [hlen]) (by simp [hlen])
     · exact abort_eq _ _ (by simp [hlen, used])
   · rw [Free.interp_ask, idealAnswer_commit_none hv, pure_bind]
     exact abort_eq _ _ (by simp [hlen, used])
@@ -449,45 +434,39 @@ noncomputable def keyK (lvS : Array (Array Digest256)) (cS : Commitment) (ptsS :
     else pure (.inl 2)
   else pure (.inl 2)
 
-/-- The simulated outer proof: a uniform triple of sides and Libra messages. -/
-def uniformOuter (l : Nat) : Coins (OuterView l) := do
-  let t ← uniformTriple
-  let m ← libraMask l
-  pure (m, t)
+/-- **The simulated outer proof, per message**: the mask's sum, each round's message and the sides
+uniform, the stages' challenges as the prover's. -/
+noncomputable def outerSim {l : Nat} {β : Type} (o : OuterFs l) (ok : E → (Fin l → E) → Prop)
+    (out : (x : OuterCh l × OuterView l) → ok x.1.2.1 x.1.2.2.1 → β) : Rpm.Comp (Option β) := do
+  let τ ← o.tau
+  let sg ← liftCoins LeanPcs.uniformElement
+  outerAlpha o τ sg fun α ↦ do
+    let rr ← (roundsM (o.point τ sg α) l []).toComp fun _ ↦ liftCoins uniformPair
+    if h : ok α rr.2 then do
+      let sd ← liftCoins uniformTriple
+      outerEnd o ok out τ sg α rr h sd
+    else pure none
 
-/-- **The simulator's key part**: the outer proof uniform, then `keyK`. -/
-noncomputable def simKey (lvS : Array (Array Digest256)) (cS : Commitment) (ptsS : List E × List E)
-    (w : Walk) (sent : Fin w.padded → E) (oc : OuterCh w.rounds) (T : E) :
-    StateT SimWorld Coins (Nat ⊕ FsView) := do
-  let o ← StateT.lift (uniformOuter w.rounds)
-  keyK p lvS cS ptsS w sent oc T o
+/-- **The simulated walk and outer proof**: the walk's reads uniform, the auxiliary scalars
+uniform, the outer proof simulated. -/
+noncomputable def preSim (cS : Commitment) (ptsS : List E × List E) :
+    Rpm.Comp (Option (Pre p.stackShape.n p.stackMaskAt ptsS)) := do
+  let x ← (p.walk cS).logged.toComp fun _ ↦ liftCoins LeanPcs.uniformElement
+  let u ← liftCoins (uniformFn LeanPcs.uniformElement x.1.padded)
+  outerSim (p.outer cS x.1 (sentOf x.1 x.2 u)) (okOf p.stackShape.n p.stackMaskAt ptsS x.1)
+    fun y h ↦ ⟨⟨x.1, sentOf x.1 x.2 u, y.1, y.2⟩, h⟩
 
-/-- A walk, padded scalars and outer challenges that passed the stack's and the outer proof's
-predicates. -/
-def Pre (n maskAt : Nat) (ptsS : List E × List E) : Type :=
-  {x : (w : Walk) × (Fin w.padded → E) × OuterCh w.rounds // StackGood (x.1.run n maskAt ptsS x.2.2 ([], []) 0)}
-
-/-- **The walk's public part**: its challenges on the stack's commitment, the padded scalars
-uniform, the outer challenges, the predicates checked. -/
-noncomputable def walkPre (cS : Commitment) (ptsS : List E × List E) :
-    StateT SimWorld Coins (Option (Pre p.stackShape.n p.stackMaskAt ptsS)) := do
-  let w ← sim (p.walk cS)
-  let sent ← StateT.lift (uniformFn LeanPcs.uniformElement w.padded)
-  let oc ← sim (p.outer cS w sent)
-  if h : StackGood (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0) then pure (some ⟨⟨w, sent, oc⟩, h⟩)
-  else pure none
-
-/-- **The simulator's walk part**: `walkPre`, then `T` uniform and `simKey`. -/
+/-- **The simulator's walk part**: `preSim`, then `T` uniform and `keyK`. -/
 noncomputable def simWalk (lvS : Array (Array Digest256)) (cS : Commitment) (ptsS : List E × List E) :
     StateT SimWorld Coins (Nat ⊕ FsView) := do
-  let x ← walkPre p cS ptsS
+  let x ← sim (preSim p cS ptsS)
   x.elim (pure (.inl 1)) fun γ ↦ do
     let T ← StateT.lift LeanPcs.uniformElement
-    simKey p lvS cS ptsS γ.1.1 γ.1.2.1 γ.1.2.2 T
+    keyK p lvS cS ptsS γ.1.1 γ.1.2.1 γ.1.2.2.1 T γ.1.2.2.2
 
 /-- **The simulator's proof**, from the public side alone: the simulator's commitments, every
-value the witness would fix uniform (the OOD answers, `T`, the padded scalars, the outer proof),
-the key claim's value the verifier's, the openings simulated on the claims. -/
+value the witness would fix uniform (the OOD answers, `T`, the padded scalars, the outer proof's
+messages), the key claim's value the verifier's, the openings simulated on the claims. -/
 noncomputable def simAttempt : StateT SimWorld Coins (Nat ⊕ FsView) := do
   if p.stackShape.Valid then do
     let c ← simCommit p.stackShape

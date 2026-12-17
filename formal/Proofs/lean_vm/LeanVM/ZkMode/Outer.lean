@@ -15,9 +15,8 @@ the mask `g = g_c + Σ_j (g_j0 + g_j1 X_j) X_j`, `2l + 1` uniform coefficients. 
 (`τ`, `α`, the rounds' `r`) it reveals:
 
 * `s_g = g_c + Σ_j τ_j (g_j0 + g_j1)` and each round's linear and square coefficients,
-  `α g_i0 + L_i` and `α g_i1 + S_i`, `L_i`, `S_i` the rows' share (`libraMessages`): `2l + 1` values
-  of `2l + 1` uniform coefficients, a bijection when `α ≠ 0`, so uniform whatever the rows
-  (`libra_uniform`);
+  `α g_i0 + L_i` and `α g_i1 + S_i`, `L_i`, `S_i` the rows' share (`libraMessages`): each uniform by
+  its own fresh coefficients when `α ≠ 0`, per message (`round_close`, `rounds_adaptive`);
 * the sides `a = A + e₁u₁ + e₂u₂`, `b = B + e₁v₁ + e₂v₂`, `c = C + e₁u₁v₁ + e₂u₂v₂` (`sides`), with
   `A, B, C` the record rows' share and `e_k = eq(r, row_k)` the dummy rows' weights. With
   `e₂ ≠ 0`, `(a, b)` takes the place of `(u₂, v₂)`, and `c` is `C + a'b'/e₂ + κ u₁v₁ +
@@ -26,10 +25,9 @@ the mask `g = g_c + Σ_j (g_j0 + g_j1 X_j) X_j`, `2l + 1` uniform coefficients. 
   uniform: within `1/|E|` of uniform, though not uniform (`κUV` is `0` too often). The sides are
   within `1/2^192` of a uniform triple whatever `A, B, C` (`sides_close`).
 
-`outer_close`: the outer proof's revealed values, the Libra messages and the sides, are within
-`1/2^192` of uniform ones when `α ≠ 0`, `e₁, e₂ ≠ 0` and `e₁ ≠ e₂` (the Rust checks `α ≠ 0` as `α`
-is drawn, the rest in `challenges_hide`: `Extracted/Spartan.lean`). Its last two values, the claims on the key vector, are the verifier's
-functions of these.
+The outer proof per message, its Fiat–Shamir challenges between its messages, is `outerFs_close`
+(`Hybrid.lean`): within `1/2^192` of uniform messages when `α ≠ 0` (checked as `α` is drawn) and
+`e₁, e₂ ≠ 0`, `e₁ ≠ e₂` (`challenges_hide`, before the sides).
 -/
 
 @[expose] public section
@@ -54,28 +52,6 @@ def uniformPair : Coins (E × E) := do
 theorem uniformPair_uniformOn : uniformPair.UniformOn Set.univ := by
   have := uniformOn_prod LeanPcs.uniformElement_uniformOn LeanPcs.uniformElement_uniformOn
   rwa [Set.univ_prod_univ] at this
-
-/-- **The mask's `2l + 1` coefficients**, uniform. -/
-def libraMask (l : Nat) : Coins (E × (Fin l → E × E)) := do
-  let c ← LeanPcs.uniformElement; let g ← uniformFn uniformPair l; pure (c, g)
-
-theorem libraMask_uniformOn (l : Nat) : (libraMask l).UniformOn Set.univ := by
-  have := uniformOn_prod LeanPcs.uniformElement_uniformOn (uniformFn_uniformOn uniformPair_uniformOn l)
-  rwa [Set.univ_prod_univ] at this
-
-/-- **Libra's messages are uniform** when `α ≠ 0`, whatever the rows' shares: the map from the
-mask is one to one. -/
-theorem libra_uniform {l : Nat} (tau : Fin l → E) {alpha : E} (halpha : alpha ≠ 0) (L S : Fin l → E) :
-    (libraMessages tau alpha L S <$> libraMask l).UniformOn Set.univ := by
-  refine uniformOn_map_self (libraMask_uniformOn l) (fun _ _ ↦ trivial) fun g _ g' _ h ↦ ?_
-  simp only [libraMessages, Prod.mk.injEq] at h
-  have hg : g.2 = g'.2 := funext fun i ↦ by
-    have := congrFun h.2 i
-    simp only [Prod.mk.injEq, add_left_inj] at this
-    exact Prod.ext (mul_left_cancel₀ halpha this.1) (mul_left_cancel₀ halpha this.2)
-  refine Prod.ext ?_ hg
-  rw [hg] at h
-  exact add_right_cancel h.1
 
 /-! ## The dummy rows -/
 
@@ -251,28 +227,6 @@ theorem sides_close (A B C : E) {e₁ e₂ : E} (h₁ : e₁ ≠ 0) (h₂ : e₂
   rw [e₁', e₂']
   exact ⟨(div_le_div_of_nonneg_right htot.2 hd.le).trans hb,
     (div_le_div_of_nonneg_right (by linarith [htot.1]) hd.le).trans hb⟩
-
-/-! ## The outer proof -/
-
-/-- **Lemma S.** The outer proof's revealed values, the Libra messages and the sides, are within
-`1/2^192` of a uniform pair of them whatever the rows, when `α ≠ 0`, `e₁, e₂ ≠ 0` and `e₁ ≠ e₂`. The
-rows' shares `L`, `S` of the rounds may depend on the dummy rows (the rounds fold them in). -/
-theorem outer_close {l : Nat} (tau : Fin l → E) {alpha : E} (halpha : alpha ≠ 0)
-    (L S : (E × E) × (E × E) → Fin l → E) (A B C : E) {e₁ e₂ : E} (h₁ : e₁ ≠ 0) (h₂ : e₂ ≠ 0)
-    (h₁₂ : e₁ ≠ e₂) :
-    Close (do let d ← dummies; let g ← libraMask l; pure (libraMessages tau alpha (L d) (S d) g, sides A B C e₁ e₂ d))
-      (do let t ← uniformTriple; let m ← libraMask l; pure (m, t)) (1 / 2 ^ 192) := by
-  have h₁' : Close (do let d ← dummies; let g ← libraMask l; pure (libraMessages tau alpha (L d) (S d) g, sides A B C e₁ e₂ d))
-      (do let d ← dummies; let m ← libraMask l; pure (m, sides A B C e₁ e₂ d)) 0 := by
-    refine Close.bind_right _ fun d ↦ ?_
-    have := (close_of_uniformOn (libra_uniform tau halpha (L d) (S d)) (libraMask_uniformOn l)).bind_left
-      fun m ↦ (pure (m, sides A B C e₁ e₂ d) : Coins _)
-    rwa [bind_map_left] at this
-  have h₂' : Close (do let d ← dummies; let m ← libraMask l; pure (m, sides A B C e₁ e₂ d))
-      (do let t ← uniformTriple; let m ← libraMask l; pure (m, t)) (1 / 2 ^ 192) := by
-    have := (sides_close A B C h₁ h₂ h₁₂).bind_left fun t ↦ (do let m ← libraMask l; pure (m, t) : Coins _)
-    rwa [bind_map_left] at this
-  simpa only [zero_add] using h₁'.trans h₂'
 
 end ZkMode
 
