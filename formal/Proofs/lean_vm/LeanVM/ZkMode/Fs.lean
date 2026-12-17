@@ -40,6 +40,14 @@ structure Walk where
   rounds : Nat
   rows_fit : rows + 2 ≤ 2 ^ rounds
 
+/-- The key commitment's variables at a walk: `Run.keyVars`, which reads the counts alone. -/
+def Walk.keyVars (w : Walk) : Nat := (keyPlace (6 + (1 + 2 * w.rounds) + w.padded)).1
+
+/-- Every result of `c` satisfies `P`. -/
+def _root_.Rpm.Free.Returns {Q : Type} {A : Q → Type} {α : Type} (P : α → Prop) : Free Q A α → Prop
+  | .pure a => P a
+  | .query _ k => ∀ r, Rpm.Free.Returns P (k r)
+
 /-- The outer proof's challenges `τ`, `α`, `r`, `γ`. -/
 abbrev OuterCh (l : Nat) : Type := (Fin l → E) × E × (Fin l → E) × E
 
@@ -75,12 +83,38 @@ structure Proto where
   outer : LeanPcs.Commitment → (w : Walk) → (Fin w.padded → E) → Rpm.Comp (OuterCh w.rounds)
   final : LeanPcs.Commitment → (w : Walk) → (Fin w.padded → E) → OuterCh w.rounds → OuterView w.rounds →
     LeanPcs.Commitment → Rpm.Comp (E × Vector UInt8 32)
+  /-- The stages' calls of `π` and the key commitment's largest variables, what the transcript's
+  shape fixes. -/
+  walkCalls : Nat
+  outerCalls : Nat
+  finalCalls : Nat
+  keyVarsMax : Nat
+  walk_calls : ∀ c, (walk c).QueryCostAtMost Rpm.permutationCallCost walkCalls
+  walk_keyVars : ∀ c, (walk c).Returns fun w ↦ w.keyVars ≤ keyVarsMax
+  outer_calls : ∀ c w x, (outer c w x).QueryCostAtMost Rpm.permutationCallCost outerCalls
+  final_calls : ∀ c w x oc o cK, (final c w x oc o cK).QueryCostAtMost Rpm.permutationCallCost finalCalls
+
+/-- **The calls of `π` of one attempt**: the stack's `2 n` OOD coordinates, the walk's and the outer
+proof's stages, the key's `2 n_K` OOD coordinates and the last stage. The commitments and openings
+are the environment's, counted by Lemma Z. -/
+def Proto.attemptCalls (p : Proto) : Nat :=
+  2 * p.stackShape.n + p.walkCalls + p.outerCalls + 2 * p.keyVarsMax + p.finalCalls
 
 /-- **What the witness fixes**: the plain stack, and the padded scalars' values at each walk and
 stack mask. -/
 structure FsSecret where
   stack : Nat → K
   values : (w : Walk) → (Fin 16 → K) → Fin w.padded → E
+
+/-- **The record holds at the padded scalars' values `v`**: each row's sides multiply. -/
+def Walk.Holds (w : Walk) (v : Fin w.padded → E) : Prop :=
+  ∀ x : Fin w.rows, (w.record x 0).eval v * (w.record x 1).eval v = (w.record x 2).eval v
+
+/-- **A valid witness**: at every walk the statement's walk stage can produce and every stack mask,
+the padded scalars' values satisfy the record. `Rec.rows_hold` derives it from the plain walk's
+acceptance. -/
+def FsSecret.Valid (s : FsSecret) (p : Proto) : Prop :=
+  ∀ cS, (p.walk cS).Returns fun w ↦ ∀ mS, w.Holds (s.values w mS)
 
 /-- The witness at a `Run` of a walk. -/
 def FsSecret.at (s : FsSecret) (w : Walk) (vars maskAt : Nat) (ptsS : List E × List E)
@@ -295,6 +329,148 @@ theorem liftEnv_calls {α : Type} : ∀ (c : Rpm.Comp α) {Q : Nat},
     c.QueryCostAtMost Rpm.permutationCallCost Q → (liftEnv c).CallsAtMost Q
   | .pure _, _, _ => trivial
   | .query _ k, _, h => ⟨h.1, fun r ↦ liftEnv_calls (k r) (h.2 r)⟩
+
+/-! ## The attempt's calls -/
+
+section Calls
+
+open LeanVM.Semantics LeanVM.Protocol.KeccakHash LeanPcs
+
+variable {α β : Type}
+
+theorem Free.queryCostAtMost_bind_returns {Q : Type} {A : Q → Type} {cost : Q → Nat} {P : α → Prop}
+    {f : α → Free Q A β} {b : Nat} (hf : ∀ x, P x → (f x).QueryCostAtMost cost b) :
+    ∀ {c : Free Q A α} {a : Nat}, c.QueryCostAtMost cost a → c.Returns P → (c >>= f).QueryCostAtMost cost (a + b)
+  | .pure x, _, _, hr => Free.queryCostAtMost_mono (hf x hr) (by omega)
+  | .query _ k, a, h, hr => ⟨h.1.trans (by omega), fun r ↦ Free.queryCostAtMost_mono
+      (Free.queryCostAtMost_bind_returns hf (c := k r) (h.2 r) (hr r)) (by have := h.1; omega)⟩
+
+theorem liftEnv_returns {P : α → Prop} : ∀ {c : Rpm.Comp α}, c.Returns P → (liftEnv c).Returns P
+  | .pure _, h => h
+  | .query _ k, h => fun r ↦ liftEnv_returns (c := k r) (h r)
+
+theorem liftCoins_calls (c : Coins α) : (liftCoins c).QueryCostAtMost Rpm.permutationCallCost 0 := by
+  induction c with
+  | pure a => trivial
+  | query n k ih => exact ⟨le_rfl, fun r ↦ ih r⟩
+
+theorem absorbWith_calls : ∀ (k : Nat) (st : KeccakState) (data : List UInt8),
+    (absorbWith queryPermutation k st data).QueryCostAtMost Rpm.permutationCallCost (k + 1)
+  | 0, _, _ => ⟨le_rfl, fun _ ↦ trivial⟩
+  | k + 1, _, _ => ⟨by simp [Rpm.permutationCallCost], fun _ ↦ absorbWith_calls k _ _⟩
+
+theorem mapM_loop_calls (f : α → Rpm.Comp β) {c : Nat}
+    (hf : ∀ a, (f a).QueryCostAtMost Rpm.permutationCallCost c) :
+    ∀ (l : List α) (bs : List β),
+      (List.mapM.loop f l bs).QueryCostAtMost Rpm.permutationCallCost (l.length * c)
+  | [], _ => trivial
+  | a :: l, bs => by
+    rw [show (a :: l).length * c = c + l.length * c by simp [Nat.succ_mul, Nat.add_comm]]
+    exact Free.queryCostAtMost_bind (fun b ↦ mapM_loop_calls f hf l (b :: bs)) (hf a)
+
+/-- **The OOD points cost one call for each of their `2 n` coordinates.** -/
+theorem oodPointsWith_calls (sh : LeanPcs.Shape) (root : Digest256) :
+    (oodPointsWith queryPermutation sh root).QueryCostAtMost Rpm.permutationCallCost (2 * sh.n) := by
+  have hc : ∀ i b : Nat, (do
+      let digest ← keccak256With queryPermutation ("leanPCS-ood".toUTF8.toList ++
+        [version.toUInt8, sh.n.toUInt8] ++ digestBytes root ++ [i.toUInt8, b.toUInt8])
+      pure (elementOfBytes ((digestBytes digest).drop (32 - 24))) : Rpm.Comp E).QueryCostAtMost
+        Rpm.permutationCallCost 1 := fun i b ↦ by
+    have := absorbWith_calls (("leanPCS-ood".toUTF8.toList ++ [version.toUInt8, sh.n.toUInt8] ++
+      digestBytes root ++ [i.toUInt8, b.toUInt8]).length / rate) (Vector.replicate 25 0)
+      ("leanPCS-ood".toUTF8.toList ++ [version.toUInt8, sh.n.toUInt8] ++ digestBytes root ++ [i.toUInt8, b.toUInt8])
+    refine Free.queryCostAtMost_mono (Free.queryCostAtMost_bind (b := 0) (fun _ ↦ ?_)
+      (Free.queryCostAtMost_bind (b := 0) (fun _ ↦ ?_) this)) ?_
+    · exact (trivial : True)
+    · exact (trivial : True)
+    · simp only [List.length_append, digestBytes_length, List.length_cons, List.length_nil]
+      decide +kernel
+  unfold oodPointsWith List.mapM
+  refine Free.queryCostAtMost_mono (Free.queryCostAtMost_bind (fun _ ↦ Free.queryCostAtMost_bind
+    (b := 0) (fun _ ↦ ?_) (mapM_loop_calls _ (hc 1) _ _)) (mapM_loop_calls _ (hc 0) _ _)) ?_
+  · exact (trivial : True)
+  · simp only [List.length_range]
+    omega
+
+theorem liftEnv_bind_calls (c : Rpm.Comp α) {f : α → EnvComp β} {a b : Nat}
+    (hc : c.QueryCostAtMost Rpm.permutationCallCost a) (hf : ∀ x, (f x).CallsAtMost b) :
+    (liftEnv c >>= f).CallsAtMost (a + b) :=
+  Free.queryCostAtMost_bind hf (liftEnv_calls c hc)
+
+theorem liftEnv_bind_calls_le (c : Rpm.Comp α) {f : α → EnvComp β} {a b B : Nat}
+    (hc : c.QueryCostAtMost Rpm.permutationCallCost a) (hab : a + b ≤ B) (hf : ∀ x, (f x).CallsAtMost b) :
+    (liftEnv c >>= f).CallsAtMost B :=
+  Free.queryCostAtMost_mono (liftEnv_bind_calls c hc hf) hab
+
+theorem envCoins_bind_calls (c : Coins α) {f : α → EnvComp β} {b : Nat} (hf : ∀ x, (f x).CallsAtMost b) :
+    (envCoins c >>= f).CallsAtMost b :=
+  Free.queryCostAtMost_mono (liftEnv_bind_calls (liftCoins c) (liftCoins_calls c) hf) (by omega)
+
+theorem ask_commit_calls {β : Type} (sh : LeanPcs.Shape) (wd : Vector K (2 ^ sh.n))
+    {f : Option LeanPcs.Commitment → EnvComp β} {b : Nat} (hf : ∀ x, (f x).CallsAtMost b) :
+    EnvComp.CallsAtMost (Free.ask (EnvQuery.commit sh wd) >>= f) b :=
+  ⟨Nat.zero_le _, fun x ↦ hf x⟩
+
+theorem ask_prove_calls {β : Type} (hd n : Nat) (ask : LeanPcs.Ask n) {f : Option Compile.Proof → EnvComp β}
+    {b : Nat} (hf : ∀ x, (f x).CallsAtMost b) :
+    EnvComp.CallsAtMost (Free.ask (EnvQuery.prove hd n ask) >>= f) b :=
+  ⟨Nat.zero_le _, fun x ↦ hf x⟩
+
+theorem Walk.run_keyVars (w : Walk) (vars maskAt : Nat) (ptsS : List E × List E) (oc : OuterCh w.rounds)
+    (ptsK : List E × List E) (δ : E) : (w.run vars maskAt ptsS oc ptsK δ).keyVars = w.keyVars := by
+  simp only [Run.keyVars, Run.entries, Run.keysAt, Walk.run, Walk.keyVars]
+
+theorem keyPart_calls (h : Nat) (mS : Fin 16 → K) (cS : LeanPcs.Commitment) (ptsS : List E × List E)
+    (w : Walk) (hw : w.keyVars ≤ p.keyVarsMax) (keys : Fin w.padded → E) (oc : OuterCh w.rounds) :
+    (keyPart p s h mS cS ptsS w keys oc).CallsAtMost (2 * p.keyVarsMax + p.finalCalls) := by
+  unfold keyPart
+  refine envCoins_bind_calls _ fun g ↦ envCoins_bind_calls _ fun d ↦
+    envCoins_bind_calls _ fun mK ↦ ask_commit_calls _ _ fun cK ↦ ?_
+  rcases cK with _ | cK
+  · exact (trivial : True)
+  dsimp only
+  have hw' : 2 * (w.run p.stackShape.n p.stackMaskAt ptsS oc ([], []) 0).keyVars + p.finalCalls ≤
+      2 * p.keyVarsMax + p.finalCalls := by
+    rw [Walk.run_keyVars]; omega
+  apply liftEnv_bind_calls_le
+  · exact oodPointsWith_calls _ _
+  · exact hw'
+  intro ptsK
+  split_ifs
+  · apply liftEnv_bind_calls_le (b := 0)
+    · exact p.final_calls _ _ _ _ _ _
+    · omega
+    intro fin
+    exact ask_prove_calls _ _ _ fun pS ↦ ask_prove_calls _ _ _ fun pK ↦ (trivial : True)
+  · trivial
+
+theorem walkPart_calls (h : Nat) (mS : Fin 16 → K) (cS : LeanPcs.Commitment) (ptsS : List E × List E) :
+    (walkPart p s h mS cS ptsS).CallsAtMost (p.walkCalls + p.outerCalls + 2 * p.keyVarsMax + p.finalCalls) := by
+  unfold walkPart
+  refine Free.queryCostAtMost_mono (Free.queryCostAtMost_bind_returns (P := fun w ↦ w.keyVars ≤ p.keyVarsMax)
+    (b := p.outerCalls + (2 * p.keyVarsMax + p.finalCalls))
+    (fun w hw ↦ envCoins_bind_calls _ fun keys ↦ liftEnv_bind_calls (b := 2 * p.keyVarsMax + p.finalCalls) _
+      (p.outer_calls _ _ _) fun oc ↦ ?_)
+    (liftEnv_calls _ (p.walk_calls cS)) (liftEnv_returns (p.walk_keyVars cS))) (by omega)
+  split_ifs
+  · exact keyPart_calls p s h mS cS ptsS w hw keys oc
+  · trivial
+
+/-- **One attempt makes at most `p.attemptCalls` calls of `π`.** -/
+theorem attempt_calls (h : Nat) : (attempt p s h).CallsAtMost p.attemptCalls := by
+  unfold attempt Proto.attemptCalls
+  refine envCoins_bind_calls _ fun mS ↦ ask_commit_calls _ _ fun cS ↦ ?_
+  rcases cS with _ | cS
+  · exact (trivial : True)
+  dsimp only
+  refine Free.queryCostAtMost_mono
+    (liftEnv_bind_calls (b := p.walkCalls + p.outerCalls + 2 * p.keyVarsMax + p.finalCalls) _
+      (oodPointsWith_calls _ _) fun ptsS ↦ ?_) (by omega)
+  split_ifs
+  · exact walkPart_calls p s h mS cS ptsS
+  · exact (trivial : True)
+
+end Calls
 
 /-- **Lemma Z for the zk proof**: the honest prover's world and the ideal world of the same
 environment, every commitment and opening answered by `zkSimulator` on one state, are within
