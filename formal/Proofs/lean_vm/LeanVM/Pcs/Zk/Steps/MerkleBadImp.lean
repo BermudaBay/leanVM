@@ -1508,8 +1508,8 @@ theorem hit_of_bad (s : QState) (coins : LaneRandomness K × List SwitchRandomne
 strategy follows, with at least one step, and the last log is the log after the trace with what
 the end appends. -/
 theorem engine_run (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :: rest))
-    (s : QState) :
-    ∀ t ∈ support (engineTriple o first rest s),
+    (cont : Option Proof → OracleComp LSpec Bool) (s : QState) :
+    ∀ t ∈ support (engineTriple o first rest cont s),
       Steps (qEnv proverFuel) (o.start first rest s) t.2.1.1 ∧
         (o.strategy first rest t.1).Follows (Trace.transcript t.2.1.1) () ∧ t.2.1.1 ≠ [] ∧
         ∃ e, t.2.2.2.2.2 = (Trace.finalState (o.start first rest s) t.2.1.1).2.2.2 ++ e := by
@@ -1551,13 +1551,14 @@ the shape, if the log and the planted trees are bad (`LogBad`) and the log has a
 queries of `H`, then a step of the trace hits (`StepHit`) or the end of the run does
 (`EndHit`). -/
 theorem bad_imp_hit (o : Opening) (first : Level) (rest : List Level) (N : Nat)
-    (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :: rest)) (s : QState) :
-    ∀ t ∈ support (engineTriple o first rest s),
+    (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :: rest)) (cont : Option Proof → OracleComp LSpec Bool)
+    (s : QState) :
+    ∀ t ∈ support (engineTriple o first rest cont s),
       LogBad (engineOut o first rest s t) → (hashedOf (engineOut o first rest s t).1).length ≤ N →
         Trace.Any (StepHit o first rest N t.1) (o.start first rest s) t.2.1.1 ∨
           EndHit o first rest N s t.1 t.2.1 t.2.2 := by
   intro t ht hbad hN
-  obtain ⟨hsteps, hfol, hne, hend⟩ := engine_run o first rest hlevels s t ht
+  obtain ⟨hsteps, hfol, hne, hend⟩ := engine_run o first rest hlevels cont s t ht
   exact hit_of_bad o first rest N s t.1 t.2.1.1 t.2.2.2.2.2 hsteps hfol hne hend hbad hN
 
 end LeanPcs.Zk

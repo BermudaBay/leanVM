@@ -39,19 +39,20 @@ noncomputable def hitBound (N : Nat) : ℝ≥0∞ :=
 /-- **An opening in the engine's form has a bad log of at most `N` queries of `H` with
 probability at most `hitBound N`.** -/
 theorem engineTriple_bad_le (o : Opening) (first : Level) (rest : List Level) (N : Nat)
-    (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :: rest)) (s : QState) :
-    Pr{let t ← engineTriple o first rest s}[LogBad (engineOut o first rest s t) ∧
+    (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :: rest)) (cont : Option Proof → OracleComp LSpec Bool)
+    (s : QState) :
+    Pr{let t ← engineTriple o first rest cont s}[LogBad (engineOut o first rest s t) ∧
         (hashedOf (engineOut o first rest s t).1).length ≤ N] ≤ hitBound N := by
-  have hmono := prEvent_mono_of_support (engineTriple o first rest s)
+  have hmono := prEvent_mono_of_support (engineTriple o first rest cont s)
     (fun t ↦ LogBad (engineOut o first rest s t) ∧
       (hashedOf (engineOut o first rest s t).1).length ≤ N)
     (fun t ↦ Trace.Any (StepHit o first rest N t.1) (o.start first rest s) t.2.1.1 ∨
       EndHit o first rest N s t.1 t.2.1 t.2.2)
-    fun t ht h ↦ bad_imp_hit o first rest N hlevels s t ht h.1 h.2
-  have hor := prEvent_or_le (engineTriple o first rest s)
+    fun t ht h ↦ bad_imp_hit o first rest N hlevels cont s t ht h.1 h.2
+  have hor := prEvent_or_le (engineTriple o first rest cont s)
     (fun t ↦ Trace.Any (StepHit o first rest N t.1) (o.start first rest s) t.2.1.1)
     (fun t ↦ EndHit o first rest N s t.1 t.2.1 t.2.2)
-  have hstep : Pr{let t ← engineTriple o first rest s}[
+  have hstep : Pr{let t ← engineTriple o first rest cont s}[
       Trace.Any (StepHit o first rest N t.1) (o.start first rest s) t.2.1.1] ≤
       Pr{let cy ← enginePair o first rest s}[
         Trace.Any (StepHit o first rest N cy.1) (o.start first rest s) cy.2.1] := by
@@ -61,7 +62,7 @@ theorem engineTriple_bad_le (o : Opening) (first : Level) (rest : List Level) (N
     rw [bind_pure_comp, prEvent_map]
     exact prEvent_eq_zero_of_forall_not _ _ fun _ ↦ hcy
   exact hmono.trans (hor.trans (add_le_add (hstep.trans (stepHit_le o first rest N hlevels s))
-    (endHit_le o first rest N hlevels s)))
+    (endHit_le o first rest N hlevels cont s)))
 
 /-- **The engine's form has a bad log of at most `N` queries of `H` with probability at most
 `hitBound N`.** -/
@@ -86,7 +87,7 @@ theorem engineWorld_bad_le (distinguisher : AskDistinguisher) (N : Nat) :
     split
     · rename_i first rest hlevels
       rw [prEvent_map]
-      exact engineTriple_bad_le o first rest N hlevels pre.2
+      exact engineTriple_bad_le o first rest N hlevels _ pre.2
     · exact hnone _
 
 /-- **The bad events of the Merkle-lazy world are unlikely**, for a distinguisher of at most `Q`
