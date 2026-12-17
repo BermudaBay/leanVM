@@ -14,6 +14,8 @@ use primitives::field::{F64, F192, F192x8, Prod8};
 use primitives::multilinear::eq_table;
 use rand::CryptoRng;
 use verifier::{Digest, E};
+#[doc(hidden)]
+pub use whir::terms::ring_sums_seq;
 pub use whir::terms::{Prepared, Term};
 use whir::{Oracle, prove_terms, prove_weighted, prove_whir, sample_lane_randomness};
 

@@ -85,31 +85,7 @@ fn products(committed: &Committed, term: &Term) -> (Vec<Vec<F192>>, Vec<Vec<F192
             let weights = (0..192)
                 .map(|k| a.iter().map(|&a| apply(phi, a * unit(k))).collect())
                 .collect();
-            const CELLS: usize = 1 << 10;
-            let sums = parallel::map_reduce(
-                b.len().div_ceil(CELLS),
-                || vec![0u64; 192 * lanes],
-                |t| {
-                    let mut acc = vec![0u64; 192 * lanes];
-                    for c in t * CELLS..((t + 1) * CELLS).min(b.len()) {
-                        let cell = &words[(first + c) * lanes..][..lanes];
-                        for (limb, mut bits) in b[c].to_limbs().into_iter().enumerate() {
-                            while bits != 0 {
-                                let k = 64 * limb + bits.trailing_zeros() as usize;
-                                for (acc, word) in acc[k * lanes..][..lanes].iter_mut().zip(cell) {
-                                    *acc ^= word.0;
-                                }
-                                bits &= bits - 1;
-                            }
-                        }
-                    }
-                    acc
-                },
-                |mut x, y| {
-                    x.iter_mut().zip(y).for_each(|(x, y)| *x ^= y);
-                    x
-                },
-            );
+            let sums = ring_sums(words, first, &b, lanes);
             let values = sums
                 .chunks(lanes)
                 .map(|s| s.iter().map(|&w| F192::from(F64(w))).collect())
@@ -117,6 +93,60 @@ fn products(committed: &Committed, term: &Term) -> (Vec<Vec<F192>>, Vec<Vec<F192
             (weights, values)
         }
     }
+}
+
+/// A ring term's sums of words: entry `k * lanes + u` is the XOR over the window's cells `c` with bit `k` of `b[c]` set
+/// of the cell's lane `u`. In parallel over chunks of cells; [`ring_sums_seq`] is its sequential reference.
+fn ring_sums(words: &[F64], first: usize, b: &[F192], lanes: usize) -> Vec<u64> {
+    const CELLS: usize = 1 << 10;
+    parallel::map_reduce(
+        b.len().div_ceil(CELLS),
+        || vec![0u64; 192 * lanes],
+        |t| {
+            let mut acc = vec![0u64; 192 * lanes];
+            for c in t * CELLS..((t + 1) * CELLS).min(b.len()) {
+                let cell = &words[(first + c) * lanes..][..lanes];
+                for (limb, mut bits) in b[c].to_limbs().into_iter().enumerate() {
+                    while bits != 0 {
+                        let k = 64 * limb + bits.trailing_zeros() as usize;
+                        for (acc, word) in acc[k * lanes..][..lanes].iter_mut().zip(cell) {
+                            *acc ^= word.0;
+                        }
+                        bits &= bits - 1;
+                    }
+                }
+            }
+            acc
+        },
+        |mut x, y| {
+            x.iter_mut().zip(y).for_each(|(x, y)| *x ^= y);
+            x
+        },
+    )
+}
+
+/// [`ring_sums`] sequentially, cell by cell and bit by bit, in while loops: the twin the extraction reads
+/// (`formal/Proofs/lean_vm/scripts/aeneas`). A test checks the two agree.
+#[doc(hidden)]
+pub fn ring_sums_seq(words: &[F64], first: usize, b: &[F192], lanes: usize) -> Vec<u64> {
+    let mut acc = vec![0u64; 192 * lanes];
+    let mut c = 0;
+    while c < b.len() {
+        let limbs = b[c].to_limbs();
+        let mut k = 0;
+        while k < 192 {
+            if (limbs[k / 64] >> (k % 64)) & 1 == 1 {
+                let mut u = 0;
+                while u < lanes {
+                    acc[k * lanes + u] ^= words[(first + c) * lanes + u].0;
+                    u += 1;
+                }
+            }
+            k += 1;
+        }
+        c += 1;
+    }
+    acc
 }
 
 /// Each term's products on the committed words, and the weight's value.
@@ -232,6 +262,17 @@ mod tests {
 
     use super::*;
     use crate::{commit_at_rate, open_terms_at_rate, open_weighted_at_rate, prepare_terms};
+
+    /// The parallel ring sums are the sequential twin's, over several chunks of cells and a partial last one.
+    #[test]
+    fn ring_sums_are_the_sequential_twin() {
+        let mut rng = StdRng::seed_from_u64(11);
+        let lanes = 8;
+        let cells = (1 << 11) + 5;
+        let words: Vec<F64> = (0..(cells + 3) * lanes).map(|_| F64::uniform(&mut rng)).collect();
+        let b: Vec<F192> = (0..cells).map(|_| F192::uniform(&mut rng)).collect();
+        assert_eq!(ring_sums(&words, 3, &b, lanes), ring_sums_seq(&words, 3, &b, lanes));
+    }
 
     /// Windows wider and narrower than a cell, a ring window and overlaps: the term opening is the dense one's proof.
     #[test]
