@@ -975,6 +975,65 @@ theorem appends_ring (hE : EqTableTwin) (hR : RingSumsTwin) (fold : Usize) (word
   refine sum_congr rfl fun c hc ↦ sum_congr rfl fun u _ ↦ ?_
   rw [bv c (mem_range.mp hc), Nat.add_mul, hoff, add_assoc]
 
+/-! ## `prepare_on`'s value -/
+
+/-- **Each `products` call appends its term's value.** -/
+theorem products_appends (hE : EqTableTwin) (hV : EvaluateLanesTwin) (hR : RingSumsTwin) (fold : Usize)
+    (words : Slice U64) (t : whir.terms.Term) : Appends fold words t (termValue words t) := by
+  cases t with
+  | Window o p s => exact appends_window hE hV fold words o p s
+  | Ring o p phi => exact appends_ring hE hR fold words o p phi
+
+/-- A term's value over the first `N` words, past its window. -/
+theorem termValue_range (words : Slice U64) (t : whir.terms.Term) {N : Nat} (hN : (span t).1 + (span t).2 ≤ N) :
+    termValue words t = ∑ i ∈ range N, (termOf t).weight i * ofK (wK words i) := by
+  have hz : ∀ i, ¬ ((span t).1 ≤ i ∧ i < (span t).1 + (span t).2) → (termOf t).weight i = 0 := by
+    intro i hi
+    cases t <;> simp only [termOf, span, Term.weight] at hi ⊢ <;> rw [ite_neg' hi]
+  obtain ⟨R, hR⟩ : ∃ R, N = (span t).1 + (span t).2 + R := ⟨N - ((span t).1 + (span t).2), by omega⟩
+  rw [hR, sum_range_add, sum_range_add]
+  have z1 : ∑ i ∈ range (span t).1, (termOf t).weight i * ofK (wK words i) = 0 :=
+    sum_eq_zero fun i hi ↦ by rw [hz i (by have := mem_range.mp hi; omega), zero_mul]
+  have z2 : ∑ x ∈ range R, (termOf t).weight ((span t).1 + (span t).2 + x) *
+      ofK (wK words ((span t).1 + (span t).2 + x)) = 0 :=
+    sum_eq_zero fun i _ ↦ by rw [hz _ (by omega), zero_mul]
+  rw [z1, z2, zero_add, add_zero, termValue]
+
+theorem termsWeight_cons (t : Term) (ts : List Term) (i : Nat) :
+    termsWeight (t :: ts) i = t.weight i + termsWeight ts i := by
+  simp [termsWeight]
+
+theorem sum_termValue (words : Slice U64) (N : Nat) : ∀ ts : List whir.terms.Term,
+    (∀ t ∈ ts, (span t).1 + (span t).2 ≤ N) →
+      (ts.map (termValue words)).sum = ∑ i ∈ range N, termsWeight (ts.map termOf) i * ofK (wK words i)
+  | [], _ => by simp [termsWeight]
+  | t :: ts, hN => by
+    simp only [List.map_cons, List.sum_cons, termsWeight_cons, add_mul, sum_add_distrib]
+    rw [termValue_range words t (hN t (by simp)), sum_termValue words N ts fun t' ht' ↦ hN t' (by simp [ht'])]
+
+/-- **`prepare_on`'s value is the term weight's**: `Σ_(i<N) termsWeight(i) · word(i)`, over `N` words past
+every window, given the parallel `eq_table`, `evaluate_lanes` and `ring_sums` equal to their twins. -/
+theorem prepare_on_weight (hE : EqTableTwin) (hV : EvaluateLanesTwin) (hR : RingSumsTwin) {fold : Usize}
+    {words : Slice U64} {terms : alloc.vec.Vec whir.terms.Term} {P : whir.terms.Prepared} {N : Nat}
+    (hN : ∀ t ∈ terms.val, (span t).1 + (span t).2 ≤ N) (h : whir.terms.prepare_on fold words terms = .ok P) :
+    P.value = ∑ i ∈ range N, termsWeight (terms.val.map termOf) i * ofK (wK words i) := by
+  rw [prepare_on_value _ (fun t _ ↦ products_appends hE hV hR fold words t) h, sum_termValue words N _ hN]
+
+/-- **The stack claim's value is `prepare_on`'s**: when the `Run`'s stack weight is `claimWeight` of term
+weights and the prover's terms are those terms scaled by `λ^t` then the mask's window (`claimWeight_terms`),
+`prepare_on`'s value reveals `r.stackWeight` on the words. With `hideWeights_of_extracted` at
+`wt t = termsWeight (ts t)` this makes the stack's weight the prover's terms. -/
+theorem prepare_on_stackWeight (hE : EqTableTwin) (hV : EvaluateLanesTwin) (hR : RingSumsTwin) {r : Run}
+    {J : Nat} {lam : E} {ts : Fin J → List Term} {p : List E} {start : Nat} (hp : p.length = 4)
+    (hw : r.stackWeight = claimWeight lam (fun t ↦ termsWeight (ts t)) p start)
+    {fold : Usize} {words : Slice U64} {terms : alloc.vec.Vec whir.terms.Term} {P : whir.terms.Prepared} {N : Nat}
+    (hterms : terms.val.map termOf =
+      (List.finRange J).flatMap (fun t ↦ (ts t).map (Term.smul (lam ^ t.val))) ++ [.window start p (lam ^ J)])
+    (hN : ∀ t ∈ terms.val, (span t).1 + (span t).2 ≤ N) (h : whir.terms.prepare_on fold words terms = .ok P) :
+    P.value = reveal N r.stackWeight (wK words) := by
+  rw [prepare_on_weight hE hV hR hN h, reveal, hterms, hw]
+  exact sum_congr rfl fun i _ ↦ by rw [claimWeight_terms lam ts hp]
+
 end ZkMode.Extracted
 
 end
