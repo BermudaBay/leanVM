@@ -90,7 +90,20 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   each into the extracted methods (a thread-local is outside Aeneas's subset); the field `E`, whose
   arithmetic is the statement's by definition (`Extracted/Verifier/FunsExternal.lean`); the
   extraction itself (Charon, Aeneas), trusted. The Rust is the review branch plus a refactor
-  (`nubia/zk-mode-1dc2549-aeneas`): the recorder's operations as `Recorder` methods.
+  (`nubia/zk-mode-1dc2549-aeneas`): the recorder's operations as `Recorder` methods, `spartan.rs`
+  and `outer.rs` in index loops (a loop's `?` as recursion, `rounds` and `read_aux`), `α ≠ 0`
+  checked as it is drawn.
+* `spartan.rs` is extracted too, and `Extracted/Spartan.lean` proves its verifier the model's:
+  `eq_row` is `eqk`, `challenges_hide` Lemma S's predicate on `e₁, e₂`, `mask_weight`
+  `Run.maskEntry`'s weights, `log_rows` the least `l ≥ 1` with `n ≤ 2^l`, and `verify`, when it
+  accepts, checked `α ≠ 0` before the rounds and returns `Run.maskValue` (`verify_maskValue`) and
+  the row claim `a + γ(b + γc)`. Modelled there, outside what the extraction covers: the transcript
+  (`transcript.Transcript`: the scalars sent, the challenges drawn; the sponge is Keccak and the
+  challenges are the model's `π` anyway), a grind of `grinding_bits = 0` bits (every `u64` degree
+  gives 0, `(log2_ceil + 128) - 192` saturating), and `eq_kernel` as `eqk`'s table (its products go
+  through `Scaled`, the field's table multiplication, opaque as `E`'s arithmetic is). `outer.rs`
+  is extracted (`row_claim`, `verify`, `KeyShape`) but its refinement (the pull-back onto the key
+  vector, `Run.rowEntry`) is not proved yet.
   `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
   values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
@@ -111,10 +124,10 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   walk (`FsSecret.values`), and the walk stage an `MComp`; (2) for the rounds, the Libra mask drawn
   whole before the mask sum must be drawn a pair per round (a lazy-sampling exchange past the
   stage's calls, after hybrid B leaves the mask only in the messages; the mask sum is uniform by
-  `g_c`), and `α ≠ 0` must be known before the rounds are absorbed: the Rust checks it with
-  `e₁, e₂` after the rounds (`challenges_hide`, `spartan.rs:84`), so an attempt it abandons at
-  `α = 0` has absorbed the unmasked shares into the sponge. The model would give up at `α`'s draw
-  (a difference of probability `1/|E|` an attempt) or bound those calls as a bad event.
+  `g_c`). `α ≠ 0` is known before the rounds are absorbed, as `rounds_adaptive`'s `ReadsOn` asks:
+  the Rust's verifier rejects, and its prover gives up the attempt, as `α` is drawn
+  (`verify_refines`: an accepted proof has `α ≠ 0` before the rounds are read), and
+  `challenges_hide` checks `e₁, e₂` after them (`challenges_hide_refines`).
 * The seed's stream (`ZkStream`, Keccak in counter mode) is uniform and independent
   (`LeanPcs.uniformWord`, `uniformElement`).
 * `Run.stackWeight` is abstract (the stack claim's weight); `Secret.values` is a function of the

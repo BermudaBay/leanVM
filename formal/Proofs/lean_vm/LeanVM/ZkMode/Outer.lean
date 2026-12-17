@@ -27,8 +27,8 @@ the mask `g = g_c + Σ_j (g_j0 + g_j1 X_j) X_j`, `2l + 1` uniform coefficients. 
   within `1/2^192` of a uniform triple whatever `A, B, C` (`sides_close`).
 
 `outer_close`: the outer proof's revealed values, the Libra messages and the sides, are within
-`1/2^192` of uniform ones when `α ≠ 0`, `e₁, e₂ ≠ 0` and `e₁ ≠ e₂` (the Rust's
-`spartan_challenges_ok`). Its last two values, the claims on the key vector, are the verifier's
+`1/2^192` of uniform ones when `α ≠ 0`, `e₁, e₂ ≠ 0` and `e₁ ≠ e₂` (the Rust checks `α ≠ 0` as `α`
+is drawn, the rest in `challenges_hide`: `Extracted/Spartan.lean`). Its last two values, the claims on the key vector, are the verifier's
 functions of these.
 -/
 
