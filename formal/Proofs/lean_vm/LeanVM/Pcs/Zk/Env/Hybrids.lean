@@ -22,6 +22,12 @@ open LeanVM LeanVM.Parameters LeanVM.Semantics LeanVM.Protocol LeanVM.Protocol.K
 open LeanVM.Protocol.Compile LeanVM.Protocol.Verifier
 open OracleComp OracleSpec
 
+theorem toProbComp_pure {α : Type} (a : α) : (pure a : Rpm.Coins α).toProbComp = pure a := rfl
+
+theorem toProbComp_bind {α β : Type} (c : Rpm.Coins α) (f : α → Rpm.Coins β) :
+    (c >>= f).toProbComp = c.toProbComp >>= fun a ↦ (f a).toProbComp :=
+  Rpm.Free.interp_bind _ c f
+
 /-- A committed handle of the Merkle-lazy world: the shape, the words, the commitment, the levels
 of its lazy tree of level `0`, and the coins of `commit` if drawn. -/
 structure LazyEntry where
