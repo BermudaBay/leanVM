@@ -114,4 +114,5 @@ ZkMode.Extracted.mask_weights_refines
 ZkMode.Extracted.set_aux_sent_refines
 ZkMode.Extracted.read_aux_refines
 ZkMode.Extracted.outer_verify_refines
+ZkMode.Extracted.masks_full_rank_refines
 ZkMode.Extracted.pull_back_len
