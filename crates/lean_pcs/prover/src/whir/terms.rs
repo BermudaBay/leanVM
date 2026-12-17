@@ -98,6 +98,7 @@ fn products(
         }
         // A window inside one cell: the weight `eq(point, u - first)` on its lanes, the cell's words as the values.
         Term::Window { offset, point, scale } => {
+            assert!(offset.is_multiple_of(1 << point.len()), "an aligned window");
             let (cell, first) = (*offset >> fold, *offset % lanes);
             let eq = eq_table(point);
             let (mut weights, mut values) = (Vec::new(), Vec::new());
@@ -189,6 +190,48 @@ pub fn ring_sums_seq(words: &[F64], first: usize, b: &[F192], lanes: usize) -> V
         c += 1;
     }
     acc
+}
+
+/// `eq_table` sequentially, a variable at a time, in while loops: the twin the extraction reads. A test checks the two
+/// agree.
+#[doc(hidden)]
+pub fn eq_table_seq(r: &[F192]) -> Vec<F192> {
+    let mut out = vec![F192::ZERO; 1 << r.len()];
+    out[0] = F192::ONE;
+    let mut k = 0;
+    while k < r.len() {
+        let half = 1 << k;
+        let mut v = 0;
+        while v < half {
+            let h = r[k] * out[v];
+            out[half + v] = h;
+            out[v] += h;
+            v += 1;
+        }
+        k += 1;
+    }
+    out
+}
+
+/// `evaluate_lanes`' lane evaluations sequentially, lane by lane and cell by cell, in while loops: the twin the
+/// extraction reads. A test checks the two agree.
+#[doc(hidden)]
+pub fn evaluate_lanes_seq(words: &[F64], point: &[F192], fold: usize) -> Vec<F192> {
+    let lanes = 1 << fold;
+    let eq = eq_table_seq(&point[fold..]);
+    let mut out = Vec::new();
+    let mut u = 0;
+    while u < lanes {
+        let mut acc = F192::ZERO;
+        let mut c = 0;
+        while c < eq.len() {
+            acc += eq[c] * F192::from(words[c * lanes + u]);
+            c += 1;
+        }
+        out.push(acc);
+        u += 1;
+    }
+    out
 }
 
 /// Each term's products on the committed words, and the weight's value.
@@ -334,6 +377,23 @@ mod tests {
         let words: Vec<F64> = (0..(cells + 3) * lanes).map(|_| F64::uniform(&mut rng)).collect();
         let b: Vec<F192> = (0..cells).map(|_| F192::uniform(&mut rng)).collect();
         assert_eq!(ring_sums(&words, 3, &b, lanes), ring_sums_seq(&words, 3, &b, lanes));
+    }
+
+    #[test]
+    fn eq_table_and_evaluate_lanes_are_the_sequential_twins() {
+        let mut rng = StdRng::seed_from_u64(13);
+        for len in [0, 1, 3, 10, 17] {
+            let r: Vec<F192> = (0..len).map(|_| F192::uniform(&mut rng)).collect();
+            assert_eq!(eq_table(&r), eq_table_seq(&r));
+        }
+        for (n, fold) in [(3, 3), (8, 3), (12, 4)] {
+            let words: Vec<F64> = (0..1 << n).map(|_| F64::uniform(&mut rng)).collect();
+            let point: Vec<F192> = (0..n).map(|_| F192::uniform(&mut rng)).collect();
+            assert_eq!(
+                crate::evaluate_lanes(&words, &point, fold).0,
+                evaluate_lanes_seq(&words, &point, fold)
+            );
+        }
     }
 
     #[test]
