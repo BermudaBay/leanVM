@@ -41,6 +41,7 @@ public import LeanVM.ZkMode.Extracted.Verify
 public import LeanVM.ZkMode.Extracted.Masks
 public import LeanVM.ZkMode.Extracted.Hide
 public import LeanVM.ZkMode.Extracted.Pad
+public import LeanVM.ZkMode.Extracted.Walk
 
 public section
 
