@@ -99,3 +99,10 @@ ZkMode.Extracted.scale_refines
 ZkMode.Extracted.mul_refines
 ZkMode.Extracted.require_eq_refines
 ZkMode.Extracted.require_nonzero_refines
+ZkMode.Extracted.eq_row_refines
+ZkMode.Extracted.challenges_hide_refines
+ZkMode.Extracted.mask_weight_refines
+ZkMode.Extracted.log_rows_refines
+ZkMode.Extracted.rounds_ok
+ZkMode.Extracted.verify_refines
+ZkMode.Extracted.verify_maskValue
