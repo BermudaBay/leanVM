@@ -98,7 +98,7 @@ fn products(
         }
         // A window inside one cell: the weight `eq(point, u - first)` on its lanes, the cell's words as the values.
         Term::Window { offset, point, scale } => {
-            let (cell, first) = (offset >> fold, offset % lanes);
+            let (cell, first) = (*offset >> fold, *offset % lanes);
             let eq = eq_table(point);
             let (mut weights, mut values) = (Vec::new(), Vec::new());
             let mut u = 0;
