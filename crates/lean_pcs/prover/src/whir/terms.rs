@@ -46,51 +46,93 @@ fn apply(phi: &[F192; 192], x: F192) -> F192 {
     acc
 }
 
+/// [`apply`] bit by bit, in a while loop: the twin [`products`] calls and the extraction reads
+/// (`formal/Proofs/lean_vm/scripts/aeneas`). A test checks the two agree.
+fn apply_seq(phi: &[F192; 192], x: F192) -> F192 {
+    let limbs = x.to_limbs();
+    let mut acc = F192::ZERO;
+    let mut k = 0;
+    while k < 192 {
+        if (limbs[k / 64] >> (k % 64)) & 1 == 1 {
+            acc += phi[k];
+        }
+        k += 1;
+    }
+    acc
+}
+
+/// `unit_k`, the element of the single bit `k`.
+fn unit(k: usize) -> F192 {
+    let mut limbs = [0u64; 3];
+    limbs[k / 64] = 1 << (k % 64);
+    F192::from_limbs(limbs)
+}
+
 /// The window's first cell, and its cells' `eq` table on the main coordinates of `point` (`point.len() >= fold`).
 fn cell_eqs(offset: usize, point: &[F192], fold: usize) -> (usize, Vec<F192>) {
     assert!(offset.is_multiple_of(1 << point.len()), "an aligned window");
     (offset >> fold, eq_table(&point[fold..]))
 }
 
-/// Each lane's weight and value on the products of `term`.
-fn products(committed: &Committed, term: &Term) -> (Vec<Vec<F192>>, Vec<Vec<F192>>) {
-    let (fold, words) = (committed.levels[0].fold, &committed.words);
+/// Pushes each lane's weight and value on the products of `term`, product by product, on the words of `2^fold`
+/// lanes. In while loops, for the extraction.
+fn products(
+    fold: usize,
+    words: &[F64],
+    term: &Term,
+    lane_weights: &mut Vec<Vec<F192>>,
+    lane_values: &mut Vec<Vec<F192>>,
+) {
     let lanes = 1 << fold;
     match term {
         Term::Window { offset, point, scale } if point.len() >= fold => {
-            let window = &words[*offset..][..1 << point.len()];
-            let weights = eq_table(&point[..fold]).into_iter().map(|e| *scale * e).collect();
-            (vec![weights], vec![crate::evaluate_lanes(window, point, fold).0])
+            let a = eq_table(&point[..fold]);
+            let mut weights = Vec::new();
+            let mut u = 0;
+            while u < a.len() {
+                weights.push(*scale * a[u]);
+                u += 1;
+            }
+            lane_weights.push(weights);
+            lane_values.push(crate::evaluate_lanes(&words[*offset..][..1 << point.len()], point, fold).0);
         }
         // A window inside one cell: the weight `eq(point, u - first)` on its lanes, the cell's words as the values.
         Term::Window { offset, point, scale } => {
             let (cell, first) = (offset >> fold, offset % lanes);
             let eq = eq_table(point);
-            let weights = (0..lanes)
-                .map(|u| match u.checked_sub(first) {
-                    Some(k) if k < eq.len() => *scale * eq[k],
-                    _ => F192::ZERO,
-                })
-                .collect();
-            let values = words[cell * lanes..][..lanes].iter().map(|&w| F192::from(w)).collect();
-            (vec![weights], vec![values])
+            let (mut weights, mut values) = (Vec::new(), Vec::new());
+            let mut u = 0;
+            while u < lanes {
+                weights.push(if first <= u && u - first < eq.len() {
+                    *scale * eq[u - first]
+                } else {
+                    F192::ZERO
+                });
+                values.push(F192::from(words[cell * lanes + u]));
+                u += 1;
+            }
+            lane_weights.push(weights);
+            lane_values.push(values);
         }
         // `Phi(a(u) b(cell)) = sum_k bit_k(b(cell)) Phi(a(u) unit_k)`: 192 products, whose values are sums of words.
         Term::Ring { offset, point, phi } => {
             assert!(point.len() >= fold, "a ring window of whole cells");
             let (first, b) = cell_eqs(*offset, point, fold);
             let a = eq_table(&point[..fold]);
-            // `unit_k`, the element of the single bit `k`.
-            let unit = |k: usize| F192::from_limbs(std::array::from_fn(|i| u64::from(i == k / 64) << (k % 64)));
-            let weights = (0..192)
-                .map(|k| a.iter().map(|&a| apply(phi, a * unit(k))).collect())
-                .collect();
             let sums = ring_sums(words, first, &b, lanes);
-            let values = sums
-                .chunks(lanes)
-                .map(|s| s.iter().map(|&w| F192::from(F64(w))).collect())
-                .collect();
-            (weights, values)
+            let mut k = 0;
+            while k < 192 {
+                let (mut weights, mut values) = (Vec::new(), Vec::new());
+                let mut u = 0;
+                while u < lanes {
+                    weights.push(apply_seq(phi, a[u] * unit(k)));
+                    values.push(F192::from(F64(sums[k * lanes + u])));
+                    u += 1;
+                }
+                lane_weights.push(weights);
+                lane_values.push(values);
+                k += 1;
+            }
         }
     }
 }
@@ -151,21 +193,41 @@ pub fn ring_sums_seq(words: &[F64], first: usize, b: &[F192], lanes: usize) -> V
 
 /// Each term's products on the committed words, and the weight's value.
 pub fn prepare(committed: &Committed, terms: Vec<Term>) -> Prepared {
+    prepare_on(committed.levels[0].fold, &committed.words, terms)
+}
+
+/// [`prepare`] on the words of `2^fold` lanes.
+#[doc(hidden)]
+pub fn prepare_on(fold: usize, words: &[F64], terms: Vec<Term>) -> Prepared {
     let (mut lane_weights, mut lane_values) = (Vec::new(), Vec::new());
-    for term in &terms {
-        let (weights, values) = products(committed, term);
-        lane_weights.extend(weights);
-        lane_values.extend(values);
+    let mut t = 0;
+    while t < terms.len() {
+        products(fold, words, &terms[t], &mut lane_weights, &mut lane_values);
+        t += 1;
     }
-    let value = (lane_weights.iter().zip(&lane_values))
-        .map(|(w, v)| w.iter().zip(v).map(|(&w, &v)| w * v).sum::<F192>())
-        .sum();
+    let value = value(&lane_weights, &lane_values);
     Prepared {
         terms,
         lane_weights,
         lane_values,
         value,
     }
+}
+
+/// The weight's value on the words: each product's lanes' weights times their values, summed.
+fn value(lane_weights: &[Vec<F192>], lane_values: &[Vec<F192>]) -> F192 {
+    let mut acc = F192::ZERO;
+    let mut p = 0;
+    while p < lane_weights.len() {
+        let (w, v) = (&lane_weights[p], &lane_values[p]);
+        let mut u = 0;
+        while u < w.len() {
+            acc += w[u] * v[u];
+            u += 1;
+        }
+        p += 1;
+    }
+    acc
 }
 
 /// Level 0 of a term opening: the committed words and the seed and mask cells, the commitment's two out-of-domain
@@ -272,6 +334,15 @@ mod tests {
         let words: Vec<F64> = (0..(cells + 3) * lanes).map(|_| F64::uniform(&mut rng)).collect();
         let b: Vec<F192> = (0..cells).map(|_| F192::uniform(&mut rng)).collect();
         assert_eq!(ring_sums(&words, 3, &b, lanes), ring_sums_seq(&words, 3, &b, lanes));
+    }
+
+    #[test]
+    fn apply_is_the_sequential_twin() {
+        let mut rng = StdRng::seed_from_u64(12);
+        let phi: Box<[F192; 192]> = Box::new(std::array::from_fn(|_| F192::uniform(&mut rng)));
+        for x in (0..64).map(|_| F192::uniform(&mut rng)).chain([F192::ZERO, F192::ONE]) {
+            assert_eq!(apply(&phi, x), apply_seq(&phi, x));
+        }
     }
 
     /// Windows wider and narrower than a cell, a ring window and overlaps: the term opening is the dense one's proof.
