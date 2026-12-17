@@ -897,6 +897,84 @@ theorem appends_window (hE : EqTableTwin) (hV : EvaluateLanesTwin) (fold : Usize
     have hj' := mem_range.mp hj
     rw [smallW, ite_pos' ⟨by omega, by omega⟩, Nat.add_sub_cancel_left, ev j hj', ← add_assoc, hoff]
 
+/-- **The ring's 192 products sum to `Φ(a(u) b(c))`**: `Φ(a b) = Σ_k bit_k(b) Φ(a unit_k)`, the cells' words
+summed per bit. -/
+theorem ring_math (phi : Nat → E) (A : Nat → E) (B : List E) (L first : Nat) (word : Nat → K) :
+    ∑ k ∈ range 192, ∑ u ∈ range L, applyPhi phi (A u * unitE k) * ofK (ringSum word first L B k u) =
+      ∑ c ∈ range B.length, ∑ u ∈ range L, applyPhi phi (A u * B.getD c 0) * ofK (word ((first + c) * L + u)) := by
+  have e1 : ∀ k u, applyPhi phi (A u * unitE k) * ofK (ringSum word first L B k u) = ∑ c ∈ range B.length,
+      if bitE (B.getD c 0) k then applyPhi phi (A u * unitE k) * ofK (word ((first + c) * L + u)) else 0 := by
+    intro k u
+    rw [ringSum, show ofK = ofKHom from rfl, map_sum, mul_sum]
+    refine sum_congr rfl fun c _ ↦ ?_
+    split_ifs <;> simp
+  simp only [e1]
+  rw [sum_comm]
+  rw [sum_congr rfl fun u _ ↦ sum_comm, sum_comm]
+  refine sum_congr rfl fun c _ ↦ sum_congr rfl fun u _ ↦ ?_
+  rw [applyPhi_mul_bits, sum_mul]
+  refine sum_congr rfl fun k _ ↦ ?_
+  split_ifs <;> simp
+
+/-- **A ring term's block**: its 192 products (lane weights `Φ(a(u) unit_k)`, values the ring sums). -/
+theorem appends_ring (hE : EqTableTwin) (hR : RingSumsTwin) (fold : Usize) (words : Slice U64) (o : Usize)
+    (p : alloc.vec.Vec E) (phi : Aeneas.Std.Array E 192#usize) :
+    Appends fold words (.Ring o p phi) (termValue words (.Ring o p phi)) := by
+  intro W V W' V' _ h
+  unfold whir.terms.products at h
+  obtain ⟨lanes, hl, h⟩ := bind_eq_ok'.mp h
+  have hl' := shl_one_ok hl
+  simp only [termValue, span]
+  rw [sum_congr rfl fun j hj ↦ by rw [weight_ring (mem_range.mp hj)]]
+  have hd := deref_val p
+  have hpl : (alloc.vec.Vec.len p).val = p.val.length := by simp
+  dsimp only at h
+  obtain ⟨_, hm, h⟩ := bind_eq_ok'.mp h
+  have hfl : fold.val ≤ p.val.length := by have := massert_ok hm; scalar_tac
+  obtain ⟨⟨first, b⟩, hcb, h⟩ := bind_eq_ok'.mp h
+  unfold whir.terms.cell_eqs at hcb
+  obtain ⟨i1, hi1, hcb⟩ := bind_eq_ok'.mp hcb
+  obtain ⟨bm, hbm, hcb⟩ := bind_eq_ok'.mp hcb
+  obtain ⟨_, hm2, hcb⟩ := bind_eq_ok'.mp hcb
+  have hP := multiple_ok hbm (massert_ok hm2)
+  obtain ⟨i2, hi2, hcb⟩ := bind_eq_ok'.mp hcb
+  obtain ⟨sd, hsd, hcb⟩ := bind_eq_ok'.mp hcb
+  obtain ⟨b', hb', hcb⟩ := bind_eq_ok'.mp hcb
+  simp only [Result.ok.injEq, Prod.mk.injEq] at hcb
+  obtain ⟨rfl, rfl⟩ := hcb
+  have hi1' := shl_one_ok hi1
+  have hi2' := shr_ok hi2
+  obtain ⟨d1, -⟩ := slice_drop_ok hsd
+  obtain ⟨bl, bv⟩ := eq_table_seq_ok (hE _ _ hb')
+  obtain ⟨s1, hs1, h⟩ := bind_eq_ok'.mp h
+  obtain ⟨t1, -⟩ := vec_take_ok hs1
+  obtain ⟨a, ha, h⟩ := bind_eq_ok'.mp h
+  obtain ⟨al, av⟩ := eq_table_seq_ok (hE _ _ ha)
+  obtain ⟨sums, hsums, h⟩ := bind_eq_ok'.mp h
+  obtain ⟨-, sv⟩ := ring_sums_seq_refines (hR _ _ _ _ _ hsums)
+  obtain ⟨dW, dV, f1, f2, f3, f4⟩ := ring_outer lanes phi a sums _ 0#usize W V W' V' rfl h
+  rw [show (0#usize : Usize).val = 0 by simp, Nat.sub_zero, ← List.range_eq_range'] at f3 f4
+  refine ⟨dW, dV, f1, f2, by
+    have g3 := congrArg List.length f3; have g4 := congrArg List.length f4; simp at g3 g4; omega, ?_⟩
+  rw [f3, f4, prodValue_map]
+  simp only [ringRowW, ringRowV, rowDot_map]
+  have htl : (p.val.take fold.val).length = fold.val := by simp; omega
+  rw [t1, htl] at al av
+  rw [show (Slice.len (alloc.vec.Vec.deref p)).val = p.val.length by simp] at hi1'
+  rw [d1, hd, List.length_drop] at bl bv
+  rw [deref_val, hl'] at sv
+  rw [hl']
+  rw [sum_congr rfl fun k _ ↦ sum_congr rfl fun u hu ↦ by
+    rw [sv k u (mem_range.mp hu), av u (mem_range.mp hu)]]
+  rw [show (fun i ↦ toK (words.val.getD i 0#u64)) = wK words from rfl, ring_math, bl,
+    window_split (fun e j ↦ applyPhi (phiOf phi) e * ofK (wK words (o.val + j))) p.val hfl]
+  have hoff : i2.val * 2 ^ fold.val = o.val := by
+    have : 2 ^ fold.val ∣ o.val :=
+      Nat.dvd_trans (pow_dvd_pow 2 hfl) (Nat.dvd_of_mod_eq_zero (by rw [← hi1']; exact hP))
+    rw [hi2']; exact Nat.div_mul_cancel this
+  refine sum_congr rfl fun c hc ↦ sum_congr rfl fun u _ ↦ ?_
+  rw [bv c (mem_range.mp hc), Nat.add_mul, hoff, add_assoc]
+
 end ZkMode.Extracted
 
 end
