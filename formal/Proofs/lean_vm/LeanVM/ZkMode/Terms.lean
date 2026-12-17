@@ -1,6 +1,7 @@
 module
 
-public import LeanVM.ZkMode.Delta
+public import LeanVM.ZkMode.MaskRank
+public import LeanVM.ZkMode.Spartan
 
 /-!
 # The weight of a term opening (lean_pcs `terms.rs`)
@@ -20,7 +21,17 @@ and the mask's window `λ^J eq(p, ·)` at `start` (`claimWeight_terms`), whose 1
 
 namespace ZkMode
 
-open LeanVM.Parameters LeanVM.Protocol.Verifier LeanVM.Protocol.EndToEnd Finset
+open LeanVM.Parameters LeanVM.Protocol.Verifier LeanVM.Protocol.EndToEnd LeanVM.Protocol.Whir.Complete Finset
+
+/-- `eqk`, the outer proof's `eq(r, x)`, is `eq(bits x, r)`. -/
+theorem eqk_eq_eqEval : ∀ (p : List E) (x : Nat), eqk p x = eqEval (boolPoint p.length x) p
+  | [], _ => by simp [eqk, boolPoint, eqEval]
+  | z :: ps, x => by
+    rw [List.length_cons, boolPoint_succ, eqEval_cons, eqk, eqk_eq_eqEval ps (x / 2), Nat.testBit_zero]
+    congr 1
+    rcases Nat.mod_two_eq_zero_or_one x with h | h
+    · simp [h]
+    · simp [h, show (1 : E) + 1 = 0 from CharTwo.add_self_eq_zero 1]
 
 /-- Bit `k` of `x`: bit `k % 64` of limb `k / 64` (`F192::to_limbs`). -/
 def bitE (x : E) (k : Nat) : Bool :=
@@ -73,13 +84,17 @@ theorem window_weight_mask {start : Nat} {p : List E} (hp : p.length = 4) (s : E
   have hc : start ≤ start + j ∧ start + j < start + 2 ^ p.length := ⟨by omega, by rw [hp]; omega⟩
   rw [Term.weight, ite_eq_left_of_eq_true _ _ (eq_true hc), Nat.add_sub_cancel_left, eqk_eq_eqEval, hp]
 
+/-- The stack claim's terms: the plain claims' terms scaled by `λ^t`, then the mask's window
+`λ^J eq(p, ·)` at `start`. -/
+def claimTerms {J : Nat} (lam : E) (ts : Fin J → List Term) (p : List E) (start : Nat) : List Term :=
+  (List.finRange J).flatMap (fun t ↦ (ts t).map (Term.smul (lam ^ t.val))) ++ [.window start p (lam ^ J)]
+
 /-- **`claimWeight` is a term weight**: the plain claims' terms scaled by `λ^t`, then the mask's
 window `λ^J eq(p, ·)` at `start`. -/
 theorem claimWeight_terms {J : Nat} (lam : E) (ts : Fin J → List Term) {p : List E} (hp : p.length = 4)
     (start i : Nat) :
     claimWeight lam (fun t ↦ termsWeight (ts t)) p start i =
-      termsWeight ((List.finRange J).flatMap (fun t ↦ (ts t).map (Term.smul (lam ^ t.val))) ++
-        [.window start p (lam ^ J)]) i := by
+      termsWeight (claimTerms lam ts p start) i := by
   have e : ∀ l : List (Fin J), termsWeight (l.flatMap fun t ↦ (ts t).map (Term.smul (lam ^ t.val))) i =
       (l.map fun t ↦ lam ^ t.val * termsWeight (ts t) i).sum := by
     intro l
@@ -93,7 +108,7 @@ theorem claimWeight_terms {J : Nat} (lam : E) (ts : Fin J → List Term) {p : Li
     simp only [termsWeight, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, Term.weight, hp,
       show 2 ^ 4 = 16 by rfl, eqk_eq_eqEval]
     split_ifs <;> simp
-  rw [termsWeight, List.map_append, List.sum_append, ← termsWeight, ← termsWeight, e, hw, claimWeight,
+  rw [claimTerms, termsWeight, List.map_append, List.sum_append, ← termsWeight, ← termsWeight, e, hw, claimWeight,
     Fin.sum_univ_def]
 
 end ZkMode

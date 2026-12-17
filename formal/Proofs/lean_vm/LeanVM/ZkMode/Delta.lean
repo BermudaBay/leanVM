@@ -230,16 +230,6 @@ theorem oodWeight_split {m : Nat} (a : Nat) (zl zh : List E) (hzl : zl.length = 
     Front.boolPoint_add_two_pow_mul 4 m j a j.isLt,
     eqEval_append _ _ _ _ (by rw [length_boolPoint, hzl])]
 
-/-- `eqk`, the outer proof's `eq(r, x)`, is `eq(bits x, r)`. -/
-theorem eqk_eq_eqEval : ∀ (p : List E) (x : Nat), eqk p x = eqEval (boolPoint p.length x) p
-  | [], _ => by simp [eqk, boolPoint, eqEval]
-  | z :: ps, x => by
-    rw [List.length_cons, boolPoint_succ, eqEval_cons, eqk, eqk_eq_eqEval ps (x / 2), Nat.testBit_zero]
-    congr 1
-    rcases Nat.mod_two_eq_zero_or_one x with h | h
-    · simp [h]
-    · simp [h, show (1 : E) + 1 = 0 from CharTwo.add_self_eq_zero 1]
-
 theorem ofFn_getD {n : Nat} (L : List E) (h : L.length = n) : List.ofFn (fun i : Fin n ↦ L.getD i 0) = L := by
   subst h
   apply List.ext_getElem <;> simp
@@ -294,9 +284,9 @@ structure Run.Matches (r : Run) (sh : Shape) (x : Coord sh.mS sh.mK sh.l → E) 
   stackVars : r.stackVars = 4 + sh.mS
   stackOod : r.stackOod = (sLow x 0 ++ sHigh x 0, sLow x 1 ++ sHigh x 1)
   stackMaskAt : r.stackMaskAt = 16 * sh.aS
-  stackWeight : ∃ (J : Nat) (w : Fin J → Nat → E) (placementsEnd : Nat),
-    (∀ t i, placementsEnd ≤ i → w t i = 0) ∧ placementsEnd ≤ 16 * sh.aS ∧
-      r.stackWeight = claimWeight (lam x) w (sLow x 2) (16 * sh.aS)
+  stackTerms : ∃ (J : Nat) (ts : Fin J → List Term) (placementsEnd : Nat),
+    (∀ t i, placementsEnd ≤ i → termsWeight (ts t) i = 0) ∧ placementsEnd ≤ 16 * sh.aS ∧
+      r.stackTerms = claimTerms (lam x) ts (sLow x 2) (16 * sh.aS)
   keyVars : r.keyVars = 4 + sh.mK
   keyOod : r.keyOod = (kLow x 0 ++ kHigh x 0, kLow x 1 ++ kHigh x 1)
   keyMaskAt : r.keyMaskAt = 16 * sh.aK
@@ -332,7 +322,8 @@ theorem Run.Matches.good {r : Run} {sh : Shape} {x : Coord sh.mS sh.mK sh.l → 
     (hm : r.Matches sh x) (hb : ¬ Bad sh x) : r.Good := by
   simp only [Bad, not_or] at hb
   obtain ⟨hS, hK, hS0, hS1, hK0, hK1, hlam, halpha, he₁, he₂, he₁₂⟩ := hb
-  obtain ⟨J, w, pe, hw, hpe, hW⟩ := hm.stackWeight
+  obtain ⟨J, ts, pe, hw, hpe, hT⟩ := hm.stackTerms
+  have hW := Run.stackWeight_claim hT (length_sLow x 2)
   have fits : ∀ m a : Nat, a < 2 ^ m → 16 * a + 16 ≤ 2 ^ (4 + m) := fun m a h ↦ by
     rw [pow_add]; omega
   have hlen : (List.ofFn r.point).length = sh.l := by rw [hm.point]; simp [pt]
@@ -348,7 +339,7 @@ theorem Run.Matches.good {r : Run} {sh : Shape} {x : Coord sh.mS sh.mK sh.l → 
       rw [hm.stackVars, hm.stackOod, hm.stackMaskAt, hW]
       fin_cases k <;>
         simp [maskMatrix, stackWeights, coreWeights, oodWeight_split _ _ _ (length_sLow x _),
-          claimWeight_on_mask _ w _ hw hpe] <;> rw [mul_comm]
+          claimWeight_on_mask _ _ _ hw hpe] <;> rw [mul_comm]
     rw [e]
     refine rank_scale _ (fun k ↦ ?_) _ _ (rank_of_det_ne _ _ hS)
     fin_cases k

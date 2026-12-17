@@ -236,7 +236,7 @@ theorem claim_mask_weights_onMask {J : Nat} {lam : E} {wt : Fin J → Nat → E}
 
 /-- **`HideWeights` from the extracted weights**: the stack's two `ood_mask_weights` and its
 `claim_mask_weights` at `λ^J`, the key's two `ood_mask_weights`, at the `Run`'s points and masks,
-when the stack's weight is `claimWeight` (`Run.Matches.stackWeight`; `claimWeight_terms` for terms). -/
+when the stack's terms are the claim's (`claimTerms`, as `Run.Matches.stackTerms`). -/
 theorem hideWeights_of_extracted {r : Run} {stack key : Slice (alloc.vec.Vec E)}
     {nS nK : Usize} {rootS rootK : hash.Digest} {atS atK : U64} {wsS wsK : Aeneas.Std.Array (alloc.vec.Vec E) 2#usize}
     {zS zK : Aeneas.Std.Array (alloc.vec.Vec E) 2#usize} {z₀ z₁ y₀ y₁ : alloc.vec.Vec E}
@@ -246,11 +246,11 @@ theorem hideWeights_of_extracted {r : Run} {stack key : Slice (alloc.vec.Vec E)}
     (hK : lean_vm_zk.ood_mask_weights nK rootK atK = .ok wsK)
     (hzK : lean_pcs_verifier.ood_points (UScalar.cast .U8 nK) rootK = .ok zK) (hzK' : zK.val = [y₀, y₁])
     (hnK : y₀.val.length = nK.val ∧ y₁.val.length = nK.val) (hatK : atK.val % 16 = 0)
-    {J placementsEnd : Nat} {lam : E} {wt : Fin J → Nat → E} {p : Slice E} {wc : alloc.vec.Vec E}
+    {J placementsEnd : Nat} {lam : E} {ts : Fin J → List Term} {p : Slice E} {wc : alloc.vec.Vec E}
     (hc : lean_vm_zk.claim_mask_weights (lam ^ J) p = .ok wc) (hp : p.val.length = 4)
-    (hw : ∀ t i, placementsEnd ≤ i → wt t i = 0) (hpe : placementsEnd ≤ atS.val)
+    (hw : ∀ t i, placementsEnd ≤ i → termsWeight (ts t) i = 0) (hpe : placementsEnd ≤ atS.val)
     (hrS : r.stackVars = nS.val ∧ r.stackOod = (z₀.val, z₁.val) ∧ r.stackMaskAt = atS.val ∧
-      r.stackWeight = claimWeight lam wt p.val atS.val)
+      r.stackTerms = claimTerms lam ts p.val atS.val)
     (hrK : r.keyVars = nK.val ∧ r.keyOod = (y₀.val, y₁.val) ∧ r.keyMaskAt = atK.val)
     (hstack : stack.val = wsS.val ++ [wc]) (hkey : key.val = wsK.val) : HideWeights r stack key := by
   obtain ⟨s₀, s₁, e, h₀, h₁⟩ := ood_mask_weights_refines hS hzS hzS' hnS hatS
@@ -260,7 +260,7 @@ theorem hideWeights_of_extracted {r : Run} {stack key : Slice (alloc.vec.Vec E)}
   refine ⟨⟨s₀, s₁, wc, by rw [hstack, e]; rfl, ?_, ?_, ?_⟩, ⟨k₀, k₁, by rw [hkey, e'], ?_, ?_⟩⟩
   · rw [v1, v2, v3]; exact h₀
   · rw [v1, v2, v3]; exact h₁
-  · rw [v3, v4]; exact claim_mask_weights_onMask hc hp hw hpe
+  · rw [v3, Run.stackWeight_claim v4 hp]; exact claim_mask_weights_onMask hc hp hw hpe
   · rw [u1, u2, u3]; exact g₀
   · rw [u1, u2, u3]; exact g₁
 

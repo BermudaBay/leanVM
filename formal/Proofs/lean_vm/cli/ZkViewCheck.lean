@@ -86,7 +86,7 @@ def check (dump : Array (String × Array E)) : IO Bool := do
   let gd := get "gamma_delta"
   let (tauA, rA, alpha) := (get "tau", get "r", (get "alpha").getD 0 0)
   let run : Run :=
-    { stackVars := 0, stackOod := ([], []), stackWeight := 0, stackMaskAt := 0
+    { stackVars := 0, stackOod := ([], []), stackTerms := [], stackMaskAt := 0
       keyOod := ((get "key_ood_z0").toList, (get "key_ood_z1").toList)
       padded
       rows := nRows

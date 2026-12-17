@@ -78,18 +78,13 @@ the values (`Secret.RowsHold`), the padded scalars (`values + keys`), the key OO
 (`Run.keyOodOf` of `Run.keyWords`), the outer proof (`Secret.outer`), the key claim (`Run.keyClaimOf`
 and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's predicate.
 
-## Still modelled
+## Extracted
 
-* The walk is a straight-line program over `Sym` (`Rec.Instr`): the Rust's generic code sees a value
-  only through `Value`, which has no comparison; this is read off the code, not extracted.
 * `record.rs` is no longer transcribed: Charon and Aeneas extract its recorder
   (`Extracted/Verifier`, `scripts/aeneas/extract.sh`, which `check-all.sh aeneas` reruns against the
   Rust it pins), and `Extracted/Rec.lean` proves each operation `Rec`'s when it returns (`push`, `aux`,
   `read_hidden`, `add`, `scale`, `mul`, `require_eq`, `require_nonzero`, `pull_back`), under
-  `U32` bounds on the counts. What stays: the thread-local wrappers and operator impls, one call
-  each into the extracted methods (a thread-local is outside Aeneas's subset); the field `E`, whose
-  arithmetic is the statement's by definition (`Extracted/Verifier/FunsExternal.lean`); the
-  extraction itself (Charon, Aeneas), trusted. The Rust is the review branch plus a refactor
+  `U32` bounds on the counts. The Rust is the review branch plus a refactor
   (`nubia/zk-mode-1dc2549-aeneas`): the recorder's operations as `Recorder` methods, `spartan.rs`
   and `outer.rs` in index loops (a loop's `?` as recursion, `rounds` and `read_aux`), `α ≠ 0`
   checked as it is drawn.
@@ -137,8 +132,7 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   `Extracted/MaskWeights.lean` proves them the model's: each OOD answer's `oodWeight n z` on the mask
   words at an aligned `at` (`ood_mask_weights_refines`, `eq_on_mask_ok`), the claim's `scale · eq(p, j)`
   (`claim_mask_weights_refines`), `claimWeight`'s on the mask at `scale = λ^J`
-  (`claim_mask_weights_onMask`). `ood_points` (Keccak of the root) stays opaque: the statements hold
-  for any points it returns, of length `n`.
+  (`claim_mask_weights_onMask`). The statements hold for any points `ood_points` returns, of length `n`.
 * The prover's pads (`Pads::pad`, `ProverState::add_scalar`'s hiding branch) are extracted
   (`Extracted/Pads`, `primitives` opaque: `F192` is `E`), and `Extracted/Pad.lean` proves that the
   hidden scalars sent in turn from the first key, every key used (`keys_used() == pads.len()`), are
@@ -160,18 +154,49 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   `eqk_append` at the lane bits, the narrower one on its cell, whose alignment the Rust now asserts;
   `appends_ring`: `Φ(a b) = Σ_k bit_k(b) Φ(a unit_k)`, `bit_decomp`, `applyPhi_mul_bits`,
   `ring_math`), so `prepare_on`'s value is `Σ_(i<N) termsWeight(i) · word(i)` (`prepare_on_weight`),
-  and the stack claim's value reveals `r.stackWeight` when the prover's terms are `claimWeight_terms`'
+  and the stack claim's value reveals `r.stackWeight` when the prover's terms are the `Run`'s
   (`prepare_on_stackWeight`). `eq_table` and `evaluate_lanes` have sequential twins `eq_table_seq`
-  and `evaluate_lanes_seq` (extracted, `eq_table_seq_ok`, `evaluate_lanes_seq_ok`). Three named
-  hypotheses remain, each a Rust test: `EqTableTwin`, `EvaluateLanesTwin` (test
-  `eq_table_and_evaluate_lanes_are_the_sequential_twins`) and `RingSumsTwin` (test
-  `ring_sums_are_the_sequential_twin`): the parallel functions return their twins' results.
-  `Run.stackWeight` stays a field of the `Run`; `hideWeights_of_extracted`
-  (`Extracted/MaskWeights.lean`) derives `HideWeights` from the extracted `ood_mask_weights` and
-  `claim_mask_weights` when it is `claimWeight` (`Run.Matches.stackWeight`), at `wt t = termsWeight (ts t)`
-  for the prover's terms.
-  `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
-  values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
+  and `evaluate_lanes_seq` (extracted, `eq_table_seq_ok`, `evaluate_lanes_seq_ok`). The parallel
+  functions are their twins by three named hypotheses (below).
+* The stack claim's weight is its terms': the `Run` (and the `Walk`) carries its terms
+  (`stackTerms : List Term`, `Terms.lean` below `Compose.lean`), `Run.stackWeight` is their
+  `termsWeight`, and `Run.Matches.stackTerms` asks them the claim's (`claimTerms`: the plain claims'
+  terms scaled by `λ^t`, the mask's window), so `r.stackWeight` is `claimWeight`
+  (`Run.stackWeight_claim`). `stack_extracted` (`Extracted/Products.lean`) composes
+  `hideWeights_of_extracted` (`HideWeights` from the extracted `ood_mask_weights` and
+  `claim_mask_weights`), `masks_hide_iff_good` and `prepare_on_stackWeight`: when the prover's terms
+  are the `Run`'s stack terms and the claim's, the extracted `masks_hide` is `StackGood ∧ KeyGood` with
+  the public rest (`Run.Good`'s ranks, which `zeroKnowledge_holds`' attempts check) and `prepare_on`'s
+  value reveals `r.stackWeight`.
+
+## Hypotheses and scope
+
+* `FsSecret.Valid` (the witness valid: the plain walk accepts it, see `Rec.rows_hold`); it follows
+  from `Rec.rows_hold` once the pull-back's forms evaluate to the node values
+  (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here). `Secret.values` is a
+  function of the stack mask. Giving up adds no `δ`: the predicates are public, the simulator checks
+  the same. `δ` bounds how often an attempt gives up (`pr_not_good_le`, `retry_terminates`), for
+  uniform challenges.
+* The stages' calls and the key's largest variables are `Proto`'s fields (`walkCalls`, `outerCalls`,
+  `finalCalls`, `keyVarsMax`, with their bounds): the stages are any computations of the model.
+* The walk is a straight-line program over `Sym` (`Rec.Instr`): the Rust's generic code sees a value
+  only through `Value`, which has no comparison; the walk is `Rec.run` of the extracted recorder.
+* Not cross-checked: the stack's three revealed values (the plain stack is not reachable from a
+  test); the hidden scalars' values only through the rows, which are the verifier's checks on them.
+
+## Still modelled
+
+* The parallel functions equal their sequential twins (each a Rust test): `EqTableTwin`,
+  `EvaluateLanesTwin` (`eq_table_and_evaluate_lanes_are_the_sequential_twins`) and `RingSumsTwin`
+  (`ring_sums_are_the_sequential_twin`).
+* Keccak: `ood_points` (opaque, Keccak of the root), with the transcript's sponge and the seed's
+  stream (`ZkStream`), taken as the model's `π` and as uniform, independent words
+  (`LeanPcs.uniformWord`, `uniformElement`).
+* The field arithmetic: `E`'s and `K`'s operations are the statement's by definition
+  (`Extracted/*/FunsExternal.lean`).
+* The thread-local wrappers and operator impls of the recorder, one call each into the extracted
+  methods (a thread-local is outside Aeneas's subset).
+* The extraction itself: Charon and Aeneas, trusted.
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
   ones as `x + k`, as it reads them (`Transcript::next_scalar`, `crates/verifier/src/transcript.rs:232`),
   between the walk's challenges, and the outer proof's challenges follow its messages: `τ`, the
@@ -194,15 +219,3 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   the Rust's verifier rejects, and its prover gives up the attempt, as `α` is drawn
   (`verify_refines`: an accepted proof has `α ≠ 0` before the rounds are read), and
   `challenges_hide` checks `e₁, e₂` after them (`challenges_hide_refines`).
-* The seed's stream (`ZkStream`, Keccak in counter mode) is uniform and independent
-  (`LeanPcs.uniformWord`, `uniformElement`).
-* `Run.stackWeight` is abstract (the stack claim's weight); `Secret.values` is a function of the
-  stack mask, what the reductions compute is not modelled.
-* `FsSecret.Valid` (the witness valid: the plain walk accepts it, see `Rec.rows_hold`). Giving up adds no `δ`: the predicates are
-  public, the simulator checks the same. `δ` bounds how often an attempt gives up
-  (`pr_not_good_le`, `retry_terminates`), for uniform challenges.
-* The stages' calls and the key's largest variables are `Proto`'s fields (`walkCalls`, `outerCalls`,
-  `finalCalls`, `keyVarsMax`, with their bounds): the stages are any computations of the model.
-* Full extraction of the Rust (e.g. Aeneas) is the remaining route past hand transcription.
-* Not cross-checked: the stack's three revealed values (the plain stack is not reachable from a
-  test); the hidden scalars' values only through the rows, which are the verifier's checks on them.

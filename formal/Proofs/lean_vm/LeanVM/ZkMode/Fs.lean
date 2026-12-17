@@ -34,13 +34,16 @@ open Rpm LeanVM LeanVM.Parameters LeanVM.Protocol LeanVM.Protocol.Verifier LeanP
 /-- **What the walk's challenges fix**: the stack's claim weight and binding, the padded scalars, the
 record and the outer proof's rounds. -/
 structure Walk where
-  stackWeight : Nat → E
+  stackTerms : List Term
   binding : Vector UInt8 32
   padded : Nat
   rows : Nat
   record : Fin rows → Fin 3 → Affine padded
   rounds : Nat
   rows_fit : rows + 2 ≤ 2 ^ rounds
+
+/-- The stack claim's weight: its terms' (`termsWeight`). -/
+def Walk.stackWeight (w : Walk) : Nat → E := termsWeight w.stackTerms
 
 /-- The key commitment's variables at a walk: `Run.keyVars`, which reads the counts alone. -/
 def Walk.keyVars (w : Walk) : Nat := (keyPlace (6 + (1 + 2 * w.rounds) + w.padded)).1
@@ -59,7 +62,7 @@ def Walk.run (w : Walk) (vars maskAt : Nat) (ptsS : List E × List E) (oc : Oute
     (ptsK : List E × List E) (δ : E) : Run where
   stackVars := vars
   stackOod := ptsS
-  stackWeight := w.stackWeight
+  stackTerms := w.stackTerms
   stackMaskAt := maskAt
   keyOod := ptsK
   padded := w.padded
