@@ -215,23 +215,29 @@ def toRSpec : QueryImpl ZSpec (OracleComp LeanVM.RpmVcv.RSpec)
         OracleComp LeanVM.RpmVcv.RSpec Common.DigestBytes)
   | .inr (.inr q) => LeanVM.RpmVcv.relP q
 
-/-- **The transfer's adversary**: the whole real world, on bytes. -/
-def zkAdversary (distinguisher : AskDistinguisher) :
-    OracleComp LeanVM.RpmVcv.RSpec Bool :=
-  simulateQ toRSpec (zkGame distinguisher)
+/-- **The transfer's adversary** of a game: the whole game, on bytes. -/
+def advOf (X : OracleComp ZSpec Bool) : OracleComp LeanVM.RpmVcv.RSpec Bool :=
+  simulateQ toRSpec X
 
-/-- **The transfer game** of the real world: nothing before, the whole game as the adversary,
-nothing after. -/
-def zkTransferGame (distinguisher : AskDistinguisher) :
-    OracleComp LeanVM.RpmVcv.D2Spec Bool :=
-  Common.rpmGame2 (pure ()) (fun _ ↦ zkAdversary distinguisher) (fun _ a ↦ pure a)
+/-- **The transfer game** of a game: nothing before, the whole game as the adversary, nothing
+after. -/
+def transferGameOf (X : OracleComp ZSpec Bool) : OracleComp LeanVM.RpmVcv.D2Spec Bool :=
+  Common.rpmGame2 (pure ()) (fun _ ↦ advOf X) (fun _ a ↦ pure a)
 
-/-- **Hybrid `H1`**: the real world in the two-oracle random-oracle model. The transfer's adversary
-runs with the indifferentiability simulator (`Common.simulator2`) answering its calls of `π` and
-`π⁻¹`; its Merkle hashing is the random oracle `H`; the simulator answers from `H` at the end of a
-padded sponge path and from the random function `F` elsewhere. -/
-noncomputable def romWorld (distinguisher : AskDistinguisher) : ProbComp Bool :=
-  Common.romRun2 (Common.advS2 Common.keccakPadding Common.KState.zero (zkAdversary distinguisher))
+/-- **A game in the two-oracle random-oracle model.** The transfer's adversary runs with the
+indifferentiability simulator (`Common.simulator2`) answering its calls of `π` and `π⁻¹`; its
+Merkle hashing is the random oracle `H`; the simulator answers from `H` at the end of a padded
+sponge path and from the random function `F` elsewhere. -/
+noncomputable def romOf (X : OracleComp ZSpec Bool) : ProbComp Bool :=
+  Common.romRun2 (Common.advS2 Common.keccakPadding Common.KState.zero (advOf X))
+
+/-- The transfer's adversary: the whole real world, on bytes. -/
+abbrev zkAdversary (distinguisher : AskDistinguisher) : OracleComp LeanVM.RpmVcv.RSpec Bool :=
+  advOf (zkGame distinguisher)
+
+/-- **Hybrid `H1`**: the real world in the two-oracle random-oracle model (`romOf`). -/
+noncomputable abbrev romWorld (distinguisher : AskDistinguisher) : ProbComp Bool :=
+  romOf (zkGame distinguisher)
 
 /-! ## The calls -/
 
@@ -383,18 +389,16 @@ theorem cost_advEmbed (t : LeanVM.RpmVcv.RSpec.Domain) :
   · exact Common.isWeightBound_query (spec := LeanVM.RpmVcv.D2Spec) _ (.inr (.inl m))
   · exact Common.isWeightBound_query (spec := LeanVM.RpmVcv.D2Spec) _ (.inr (.inr (.inl q)))
 
-/-- **The transfer game's permutation calls**: the distinguisher's `Q` and the honest prover's
-`2^82`. -/
-theorem zkTransferGame_cost (calls : HonestCalls) {distinguisher : AskDistinguisher}
-    {Q : Nat} (hD : distinguisher.CallsAtMost Q) :
-    Common.QueryCostAtMost (zkTransferGame distinguisher)
-      (Common.queryCost2 (Dg := Common.DigestBytes) Common.keccakPadding) (Q + 2 ^ 82) := by
-  have hA : Common.QueryCostAtMost (zkAdversary distinguisher)
-      (Common.queryCost (Dg := Common.DigestBytes) (St := Common.KState) Common.keccakPadding)
-      (Q + 2 ^ 82) :=
-    cost_simulateQ toRSpec zCost _ cost_toRSpec (zkGame_cost calls hD)
+/-- **The transfer game's permutation calls** are the game's. -/
+theorem transferGameOf_cost {X : OracleComp ZSpec Bool} {N : Nat}
+    (hX : Common.QueryCostAtMost X zCost N) :
+    Common.QueryCostAtMost (transferGameOf X)
+      (Common.queryCost2 (Dg := Common.DigestBytes) Common.keccakPadding) N := by
+  have hA : Common.QueryCostAtMost (advOf X)
+      (Common.queryCost (Dg := Common.DigestBytes) (St := Common.KState) Common.keccakPadding) N :=
+    cost_simulateQ toRSpec zCost _ cost_toRSpec hX
   have hE := cost_simulateQ Common.advEmbed _ _ cost_advEmbed hA
-  simpa [zkTransferGame, Common.rpmGame2] using hE
+  simpa [transferGameOf, Common.rpmGame2] using hE
 
 /-! ## The transfer -/
 
@@ -466,20 +470,46 @@ theorem relabel {α : Type} (X : OracleComp ZSpec α) (s : Common.PermutationEdg
     rw [hl, hr, StateT.run_map, Functor.map_map]
     exact h
 
-/-- **The real world is the transfer game's real world**, in distribution. -/
-theorem realWorld_evalDistEq (distinguisher : AskDistinguisher) :
-    Common.runWithRandomPermutation (Rpm.toOracleComp (realWorldAsk distinguisher)) =ᵈ
-      Common.realGame2 Common.keccakPadding Common.KState.zero (zkTransferGame distinguisher) := by
-  have h1 : Rpm.toOracleComp (realWorldAsk distinguisher) =
-      simulateQ toModel (zkGame distinguisher) :=
-    toOracleComp_realWorld distinguisher
-  rw [h1, Common.runWithRandomPermutation, LeanVM.RpmVcv.realGame2_eq, zkTransferGame,
+/-- **A computation of the model that is a game read in the model is the game's transfer game's
+real world**, in distribution. -/
+theorem run_evalDistEq_realGame2 {c : Rpm.Comp Bool} {X : OracleComp ZSpec Bool}
+    (hc : Rpm.toOracleComp c = simulateQ toModel X) :
+    Common.runWithRandomPermutation (Rpm.toOracleComp c) =ᵈ
+      Common.realGame2 Common.keccakPadding Common.KState.zero (transferGameOf X) := by
+  rw [hc, Common.runWithRandomPermutation, LeanVM.RpmVcv.realGame2_eq, transferGameOf,
     Common.rpmGame2, ← QueryImpl.simulateQ_compose]
-  simp only [simulateQ_pure, pure_bind, bind_pure, zkAdversary, ← QueryImpl.simulateQ_compose]
-  have h := (relabel (zkGame distinguisher) []).map Prod.fst
+  simp only [simulateQ_pure, pure_bind, bind_pure, advOf, ← QueryImpl.simulateQ_compose]
+  have h := (relabel X []).map Prod.fst
   rw [show LeanVM.RpmVcv.projLog [] = [] from rfl] at h
   simp only [Functor.map_map] at h
   simpa [StateT.run'_eq] using h.symm
+
+/-- **The transfer of a game** (`Common.keccak256_transfer2`): a computation of the model that is
+a game of at most `N` permutation calls read in the model, against the lazily sampled permutation,
+and the game in the two-oracle random-oracle model (`romOf`) output `true` with probabilities
+within `N² / 2^508`, both ways. -/
+theorem transfer_close {c : Rpm.Comp Bool} {X : OracleComp ZSpec Bool}
+    (hc : Rpm.toOracleComp c = simulateQ toModel X) (N : Nat)
+    (hX : Common.QueryCostAtMost X zCost N) :
+    ENNReal.ofReal (Rpm.Pr (Rpm.run c) (· = true)) ≤
+        Pr{let b ← romOf X}[b = true] + ((N : ℕ) ^ 2 : ℝ≥0∞) / 2 ^ 508 ∧
+      Pr{let b ← romOf X}[b = true] ≤
+        ENNReal.ofReal (Rpm.Pr (Rpm.run c) (· = true)) + ((N : ℕ) ^ 2 : ℝ≥0∞) / 2 ^ 508 := by
+  obtain ⟨h1, h2⟩ := Common.keccak256_transfer2 (pure ()) (fun _ ↦ advOf X)
+    (fun _ a ↦ pure a) (fun _ _ ↦ trivial) N (transferGameOf_cost hX) (· = true)
+  have hr : ENNReal.ofReal (Rpm.Pr (Rpm.run c) (· = true)) =
+      Pr{let b ← (Common.realGame2 Common.keccakPadding Common.KState.zero
+        (transferGameOf X))}[b = true] := by
+    rw [Rpm.Pr_run]
+    exact (run_evalDistEq_realGame2 hc).prEvent_eq _
+  have hi : Common.romRun2 (simulateQ Common.hInF (pure ()) >>= fun x ↦
+      Common.advS2 Common.keccakPadding Common.KState.zero
+        ((fun _ ↦ advOf X) x) >>= fun a ↦
+          (fun _ a ↦ (pure a : OracleComp LeanVM.RpmVcv.HFSpec Bool)) x a) = romOf X := by
+    simp only [simulateQ_pure, pure_bind, bind_pure, romOf]
+  rw [hi] at h1 h2
+  rw [hr]
+  exact ⟨h1, h2⟩
 
 /-- **From the real world to `H1`** (`real_close_rom2`): for a distinguisher of at most `Q` calls
 of `π` and `π⁻¹` and an honest prover of at most `2^82` (`HonestCalls`), the real world against the
@@ -491,23 +521,8 @@ theorem real_close_rom2 (calls : HonestCalls) (distinguisher : AskDistinguisher)
         Pr{let b ← romWorld distinguisher}[b = true] + ((Q + 2 ^ 82 : ℕ) ^ 2 : ℝ≥0∞) / 2 ^ 508 ∧
       Pr{let b ← romWorld distinguisher}[b = true] ≤
         ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorldAsk distinguisher)) (· = true)) +
-          ((Q + 2 ^ 82 : ℕ) ^ 2 : ℝ≥0∞) / 2 ^ 508 := by
-  obtain ⟨h1, h2⟩ := Common.keccak256_transfer2 (pure ()) (fun _ ↦ zkAdversary distinguisher)
-    (fun _ a ↦ pure a) (fun _ _ ↦ trivial) (Q + 2 ^ 82) (zkTransferGame_cost calls hD) (· = true)
-  have hr : ENNReal.ofReal (Rpm.Pr (Rpm.run (realWorldAsk distinguisher)) (· = true)) =
-      Pr{let b ← (Common.realGame2 Common.keccakPadding Common.KState.zero
-        (zkTransferGame distinguisher))}[b = true] := by
-    rw [Rpm.Pr_run]
-    exact (realWorld_evalDistEq distinguisher).prEvent_eq _
-  have hi : Common.romRun2 (simulateQ Common.hInF (pure ()) >>= fun x ↦
-      Common.advS2 Common.keccakPadding Common.KState.zero
-        ((fun _ ↦ zkAdversary distinguisher) x) >>= fun a ↦
-          (fun _ a ↦ (pure a : OracleComp LeanVM.RpmVcv.HFSpec Bool)) x a) =
-      romWorld distinguisher := by
-    simp only [simulateQ_pure, pure_bind, bind_pure, romWorld]
-  rw [hi] at h1 h2
-  rw [hr]
-  exact ⟨h1, h2⟩
+          ((Q + 2 ^ 82 : ℕ) ^ 2 : ℝ≥0∞) / 2 ^ 508 :=
+  transfer_close (toOracleComp_realWorld distinguisher) _ (zkGame_cost calls hD)
 
 /-! ## The honest prover's calls -/
 

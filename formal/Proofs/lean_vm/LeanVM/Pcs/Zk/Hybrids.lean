@@ -459,13 +459,19 @@ theorem simulateQ_embedZ_run {α : Type} (x : OracleComp ZSpec α) (σ : RomSim)
       OracleQuery.input_query, id_map, lazyImpl, StateT.run_mk] at ih ⊢
     exact bind_congr fun p ↦ ih p.1 p.2
 
+/-- **A game in the random-oracle model in the form of the hybrids after it**: `romOf X` is `X`,
+read among the computations of `LSpec`, run as they are. -/
+theorem romOf_eq (X : OracleComp ZSpec Bool) :
+    romOf X = runRom (simulateQ (lazyImpl plainBase) (embedZ X)) := by
+  simp only [romOf, advOf, Common.romRun2, Common.advS2, runRom, StateT.run'_eq,
+    simulateQ_map, simulateQ_embedZ_run]
+
 /-- **Hybrid `H1` in the form of the hybrids after it**: `romWorld` is the game `zkGame`, read
 among the computations of `LSpec`, run as they are. -/
 theorem romWorld_eq (distinguisher : AskDistinguisher) :
     romWorld distinguisher =
-      runRom (simulateQ (lazyImpl plainBase) (embedZ (zkGame distinguisher))) := by
-  simp only [romWorld, zkAdversary, Common.romRun2, Common.advS2, runRom, StateT.run'_eq,
-    simulateQ_map, simulateQ_embedZ_run]
+      runRom (simulateQ (lazyImpl plainBase) (embedZ (zkGame distinguisher))) :=
+  romOf_eq _
 
 /-! ## The hybrids -/
 
