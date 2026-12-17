@@ -123,27 +123,29 @@ structure IdealEntry where
 
 /-- **`zkSimulator`'s answers on one shared state**: a call of the model as `zkSimulator.handle`; a
 commitment as `zkSimulator.commit`, its out-of-domain values from the words at the points the root
-fixes over the simulator's `π`, the tree's levels kept with the handle; an opening as
+fixes over the simulator's `π`, the tree's levels kept with the handle (the state's own left as
+they were); an opening as
 `zkSimulator`'s on the claim, from the handle's levels, which closes the handle. -/
 noncomputable def idealAnswer :
     (q : EnvQuery) → StateT (SimWorld × List (Option IdealEntry)) Rpm.Coins q.Answer
-  | .base q => fun s ↦ (fun (a, w) ↦ (a, (w, s.2))) <$> zkSimulator.handle q s.1
+  | .base q => fun s ↦ (fun r ↦ (r.1, (r.2, s.2))) <$> zkSimulator.handle q s.1
   | .commit shape words => fun s ↦
     if shape.Valid then do
-      let (root, w) ← zkSimulator.commit s.1 shape
-      let (oodPoints, w) ← (oodPointsWith zkSimulator.permutation shape root).run w
+      let r ← zkSimulator.commit s.1 shape
+      let o ← (oodPointsWith zkSimulator.permutation shape r.1).run r.2
       let table := words.toList.map ofK
       let commitment : Commitment :=
-        ⟨root, (multilinearEval table oodPoints.1, multilinearEval table oodPoints.2)⟩
-      pure (some commitment, (w, s.2 ++ [some ⟨shape, words, commitment, w.firstLevels⟩]))
+        ⟨r.1, (multilinearEval table o.1.1, multilinearEval table o.1.2)⟩
+      pure (some commitment, ({ o.2 with firstLevels := s.1.firstLevels },
+        s.2 ++ [some ⟨shape, words, commitment, r.2.firstLevels⟩]))
     else pure (none, (s.1, s.2 ++ [none]))
   | .prove handle n ask => fun s ↦
     match s.2[handle]? with
     | some (some e) =>
       if h : n = e.shape.n then do
-        let (proof, w) ← SimWorld.prove { s.1 with firstLevels := e.levels } e.shape e.commitment
+        let r ← SimWorld.prove { s.1 with firstLevels := e.levels } e.shape e.commitment
           ⟨h ▸ ask, (h ▸ ask).valueOf e.words⟩
-        pure (proof, (w, s.2.set handle none))
+        pure (r.1, ({ r.2 with firstLevels := s.1.firstLevels }, s.2.set handle none))
       else pure (none, s)
     | _ => pure (none, s)
 
