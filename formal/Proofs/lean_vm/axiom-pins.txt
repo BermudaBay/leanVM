@@ -115,4 +115,9 @@ ZkMode.Extracted.set_aux_sent_refines
 ZkMode.Extracted.read_aux_refines
 ZkMode.Extracted.outer_verify_refines
 ZkMode.Extracted.masks_full_rank_refines
+ZkMode.Extracted.masks_hide_refines
+ZkMode.Extracted.masks_full_rank_ood
+ZkMode.Extracted.masks_hide_good
+ZkMode.Extracted.masks_hide_iff_good
+ZkMode.Extracted.masks_hide_uniform
 ZkMode.Extracted.pull_back_len
