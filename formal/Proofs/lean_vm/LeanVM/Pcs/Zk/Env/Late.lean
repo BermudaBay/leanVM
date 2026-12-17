@@ -207,6 +207,113 @@ theorem prefill_fresh_le : ∀ (slots : List LazySlot) (G : List Bytes), ValidSl
           push_cast
           ring
 
+/-! ## The handles of a run -/
+
+/-- **A step adds a handle at a commitment**, and only then. -/
+theorem step_length (pick : Nat → Picker) (q : EnvQuery) (S : List LazySlot) :
+    ∀ r ∈ support ((lazyAnswer lazyOps true pick q).run S),
+      r.2.length = S.length + q.commitCost := by
+  intro r hr
+  rcases q with q | ⟨shape, words⟩ | ⟨handle, n, ask⟩
+  · simp only [lazyAnswer, StateT.run_lift, mem_support_bind_iff, support_pure,
+      Set.mem_singleton_iff] at hr
+    obtain ⟨_, -, rfl⟩ := hr
+    simp [EnvQuery.commitCost]
+  · simp only [lazyAnswer, StateT.run] at hr
+    split at hr
+    · simp only [↓reduceIte, pure_bind, mem_support_bind_iff, support_pure,
+        Set.mem_singleton_iff] at hr
+      obtain ⟨_, -, _, -, rfl⟩ := hr
+      simp [EnvQuery.commitCost]
+    · simp only [support_pure, Set.mem_singleton_iff] at hr
+      rw [hr]
+      simp [EnvQuery.commitCost]
+  · rcases step_slots pick _ S r hr with h | ⟨x, h, -⟩ | ⟨h', e, v, -, h⟩
+    · rw [h]
+      simp [EnvQuery.commitCost]
+    · simp only [lazyAnswer, StateT.run] at hr
+      split at hr
+      · split at hr
+        · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hr
+          obtain ⟨_, -, hr⟩ := hr
+          have := congrArg (fun r ↦ r.2.length) hr
+          simp [h] at this
+        · simp only [support_pure, Set.mem_singleton_iff] at hr
+          have := congrArg (fun r ↦ r.2.length) hr
+          simp [h] at this
+      · simp only [support_pure, Set.mem_singleton_iff] at hr
+        have := congrArg (fun r ↦ r.2.length) hr
+        simp [h] at this
+    · rw [h]
+      simp [EnvQuery.commitCost]
+
+/-- **The handles of a run** are of valid shapes, one a commitment. -/
+theorem interp_slots (pick : Nat → Picker) {α : Type} (c : EnvComp α) :
+    ∀ (cm : Nat) (S : List LazySlot), c.CommitsAtMost cm → ValidSlots S →
+      ∀ r ∈ support ((c.interp (lazyAnswer lazyOps true pick)).run S),
+        ValidSlots r.2 ∧ r.2.length ≤ S.length + cm := by
+  induction c with
+  | pure a =>
+    intro cm S _ hv r hr
+    simp only [Rpm.Free.interp_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
+    subst hr
+    exact ⟨hv, Nat.le_add_right _ _⟩
+  | query q k ih =>
+    intro cm S hc hv r hr
+    obtain ⟨hcq, hkc⟩ := hc
+    simp only [Rpm.Free.interp_query, StateT.run_bind, mem_support_bind_iff] at hr
+    obtain ⟨r1, hr1, hr⟩ := hr
+    have hl := step_length pick q S r1 hr1
+    obtain ⟨hv', hlen⟩ := ih r1.1 (cm - q.commitCost) r1.2 (hkc r1.1)
+      (step_valid pick q S hv r1 hr1) r hr
+    exact ⟨hv', by omega⟩
+
+/-! ## The split of the bad event -/
+
+/-- The start of the runs of the random oracles. -/
+noncomputable abbrev σ₀ : RomSim := Common.SimState.init Common.KState.zero
+
+/-- **The late world's log**: the Merkle-lazy world of an environment with its log, the coins of
+`commit` drawn in each opening. -/
+noncomputable def lateLogged (env : EnvComp Bool) :
+    ProbComp ((Bool × List LazySlot) × List LazyEvent) :=
+  (fun w ↦ (w.1.1, w.2.2)) <$> runL (lazyEnvGame true (fun _ ↦ realPick) env) σ₀ (∅, [])
+
+/-- **The bad event of the Merkle-lazy step is `M1` or `M2` of the late log, or fresh leaves
+hitting**: for at most `k` commitments and logs offering at most `G` guesses. -/
+theorem envBad_le (env : EnvComp Bool) (k G : Nat) (hk : env.CommitsAtMost k)
+    (hG : ∀ w ∈ support (lateLogged env), (logGuesses w.2).length ≤ G) :
+    Pr{let r ← lazyEnvLogged false env}[EnvBad r] ≤
+      Pr{let w ← lateLogged env}[M1 w.2 ∨ M2 w.2] + k * freshB (G + k * 2 ^ 31) := by
+  have hd := lazyEqOn_lazyEnvGame coinFree_loggedBase env σ₀ (∅, [])
+  have h1 : Pr{let r ← lazyEnvLogged false env}[EnvBad r] =
+      Pr{let z ← runL (lazyEnvGame false (fun _ ↦ realPick) env) σ₀ (∅, [])}[
+        BadX (pendingS z.1.1.2) z.2.2] := by
+    rw [lazyEnvLogged, prEvent_map]
+    rfl
+  rw [h1, runL, hd.prEvent_eq, simulateQ_bind, StateT.run_bind, StateT.run_bind]
+  refine (prEvent_bind_le_prEvent_add_of_support (m := ProbComp) _ _
+    (fun w : ((Bool × List LazySlot) × RomSim) × (RomCache × List LazyEvent) ↦
+      M1 w.2.2 ∨ M2 w.2.2) _ (ε := k * freshB (G + k * 2 ^ 31)) fun w hw hno ↦ ?_).trans
+    (add_le_add (le_of_eq ?_) le_rfl)
+  · simp only [bind_pure_comp, simulateQ_map, StateT.run_map,
+      coinFree_loggedBase (prefill w.1.1.2) w.1.2 w.2, Functor.map_map]
+    have hw' : (w.1.1, w.2.2) ∈ support (lateLogged env) := by
+      simp only [lateLogged, support_map, Set.mem_image]
+      exact ⟨w, hw, rfl⟩
+    have hgame := runL_output_mem _ σ₀ (∅, []) w hw
+    obtain ⟨hv, hlen⟩ := interp_slots _ env k [] hk (fun e he ↦ by cases he) _ hgame
+    refine (prEvent_mono _ _ (fun S ↦ FreshHit (pendingS S) (logGuesses w.2.2))
+      fun S hS ↦ ((badX_split _ _ hS).resolve_left hno)).trans
+      ((prefill_fresh_le w.1.1.2 _ hv).trans ?_)
+    simp only [List.length_nil, Nat.zero_add] at hlen
+    exact mul_le_mul' (by exact_mod_cast hlen) (freshB_mono (by
+      have : (logGuesses w.2.2).length ≤ G := hG _ hw'
+      have := Nat.mul_le_mul_right (2 ^ 31) hlen
+      omega))
+  · rw [lateLogged, prEvent_map]
+    rfl
+
 end LeanPcs.Zk
 
 end

@@ -3,7 +3,7 @@ module
 public import LeanVM.Pcs.Zk.Env.Ideal
 public import LeanVM.Pcs.Zk.Env.Coins
 public import LeanVM.Pcs.Zk.Env.Merkle
-public import LeanVM.Pcs.Zk.Env.Flag
+public import LeanVM.Pcs.Zk.Env.Late
 public import LeanVM.Pcs.Zk.Main
 
 /-!
@@ -53,44 +53,6 @@ theorem chain_close {a : Nat → ℝ≥0∞} {ε : ℝ≥0∞} (h : ∀ j, a j �
 theorem pickUpTo_zero : pickUpTo 0 = fun _ ↦ realPick := by
   funext i
   simp [pickUpTo]
-
-/-- **A step adds a handle at a commitment**, and only then. -/
-theorem step_length (pick : Nat → Picker) (q : EnvQuery) (S : List LazySlot) :
-    ∀ r ∈ support ((lazyAnswer lazyOps true pick q).run S),
-      r.2.length = S.length + q.commitCost := by
-  intro r hr
-  rcases q with q | ⟨shape, words⟩ | ⟨handle, n, ask⟩
-  · simp only [lazyAnswer, StateT.run_lift, mem_support_bind_iff, support_pure,
-      Set.mem_singleton_iff] at hr
-    obtain ⟨_, -, rfl⟩ := hr
-    simp [EnvQuery.commitCost]
-  · simp only [lazyAnswer, StateT.run] at hr
-    split at hr
-    · simp only [↓reduceIte, pure_bind, mem_support_bind_iff, support_pure,
-        Set.mem_singleton_iff] at hr
-      obtain ⟨_, -, _, -, rfl⟩ := hr
-      simp [EnvQuery.commitCost]
-    · simp only [support_pure, Set.mem_singleton_iff] at hr
-      rw [hr]
-      simp [EnvQuery.commitCost]
-  · rcases step_slots pick _ S r hr with h | ⟨x, h, -⟩ | ⟨h', e, v, -, h⟩
-    · rw [h]
-      simp [EnvQuery.commitCost]
-    · simp only [lazyAnswer, StateT.run] at hr
-      split at hr
-      · split at hr
-        · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hr
-          obtain ⟨_, -, hr⟩ := hr
-          have := congrArg (fun r ↦ r.2.length) hr
-          simp [h] at this
-        · simp only [support_pure, Set.mem_singleton_iff] at hr
-          have := congrArg (fun r ↦ r.2.length) hr
-          simp [h] at this
-      · simp only [support_pure, Set.mem_singleton_iff] at hr
-        have := congrArg (fun r ↦ r.2.length) hr
-        simp [h] at this
-    · rw [h]
-      simp [EnvQuery.commitCost]
 
 /-- Past the handles there are, the pickers agree. -/
 theorem interp_pickUpTo {α : Type} (k : Nat) (c : EnvComp α) :
