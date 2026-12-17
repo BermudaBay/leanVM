@@ -81,6 +81,8 @@ ZkMode.Rec.keys_eq
 ZkMode.Rec.keyPlace_eq
 ZkMode.Rec.rows_hold
 ZkMode.zeroKnowledge_holds
+ZkMode.record_holds
+ZkMode.FsSecret.valid_of_accepts
 ZkMode.zkReal_close_ideal
 ZkMode.attempt_calls
 ZkMode.padded_adaptive

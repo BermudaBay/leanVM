@@ -586,7 +586,7 @@ simulator's world (`zkSim`: given only the public side `p`, programming `π`), o
 probabilities within `zkModeBound (n A + Q_D) n`, `A = p.attemptCalls` the calls of an attempt
 (`attempt_calls`), for a distinguisher of at most `Q_D` calls and a valid witness (`hv`: the record
 holds at every walk the statement's walk stage produces, `Rec.rows_hold` from the plain walk). -/
-theorem zeroKnowledge_holds (p : Proto) (s : FsSecret p.Ctx) (hv : s.Valid p) (D : Option FsView → Rpm.Comp Bool)
+theorem zeroKnowledge_holds_of_valid (p : Proto) (s : FsSecret p.Ctx) (hv : s.Valid p) (D : Option FsView → Rpm.Comp Bool)
     (n : Nat) {QD : Nat} (hD : ∀ v, (D v).QueryCostAtMost Rpm.permutationCallCost QD) :
     Pr (Rpm.run (realEnv (zkReal p s D n))) (· = true) - Pr (zkSim p D n) (· = true) ≤
         zkModeBound (n * p.attemptCalls + QD) n ∧
