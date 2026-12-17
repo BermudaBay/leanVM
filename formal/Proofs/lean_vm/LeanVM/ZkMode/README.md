@@ -1,6 +1,6 @@
 # zk mode: the model and the Rust
 
-`zkMode_zeroKnowledge` (`Compose.lean`) is proved of a model of the review branch's Rust
+`zeroKnowledge_of_good` (`Compose.lean`) is proved of a model of the review branch's Rust
 (`zk-mode-114ddac`, 1bdcfd3). This note says what ties the model to the Rust and what stays
 modelled. Paths below are the review branch's.
 
