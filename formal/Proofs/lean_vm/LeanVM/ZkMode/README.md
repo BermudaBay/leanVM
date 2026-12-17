@@ -1,6 +1,6 @@
 # zk mode: the model and the Rust
 
-`zeroKnowledge_holds` (`Hybrid.lean`) is proved of a model of the review branch's Rust
+`zeroKnowledge_holds` (`Accept.lean`, from `zeroKnowledge_holds_of_valid` in `Hybrid.lean`) is proved of a model of the review branch's Rust
 (`zk-mode-114ddac`, 1bdcfd3; the Fiat–Shamir order against `zk-mode-1dc2549`). This note says
 what ties the model to the Rust and what stays modelled. Paths below are the review branch's.
 
@@ -29,8 +29,10 @@ completeness), B (the key's OOD answers, rank 6), P for the auxiliary scalars, S
 round is read, `rounds_lazy`, then `rounds_adaptive`; the sides by the dummy rows), P per message
 (`padded_adaptive`: each hidden scalar read, its key fresh) and the joint step (the stack's OOD
 answers by rank 6 at its points, then `T` by rank 9 at each walk). The one hypothesis on the witness
-is its validity, `FsSecret.Valid`: the record holds at the padded scalars' values at every walk and
-reads the walk stage returns. (It replaced `RowsHold`, which
+is that it is an accepting leanVM execution, `FsSecret.Accepts`: at every walk and reads the walk
+stage returns, the walk's record is the prover's record of a program whose plain walk (`Rec.prun`)
+accepts the hidden values read, the auxiliary values the recorder's. `FsSecret.valid_of_accepts`
+derives `FsSecret.Valid` (the record holds at the padded scalars' values) from it by `record_holds`. (It replaced `RowsHold`, which
 asked it of every `Walk`, a record `1 · 1 = 0` among them, and so held of no witness.)
 
 ## Lemma Rec, the prover's side (`Rec.lean`)
@@ -50,6 +52,11 @@ is a straight-line program (`Instr`) over the values it made.
   hidden scalars `x`, the prover's record of the same program, each sent as `x + k`, has every row
   holding at its node values (`run_inv`, step by step: `x + k + k = x`, a product's or inverse's row,
   `require_eq`'s row `(a + b) · 1 = 0`).
+* `pull_eval`, `affOf_node_eval` (`Accept.lean`): `Recorder::pull_back` keeps `Σ w_i v_i + Σ k(v) V(v) + c`
+  when each node's value is its operands', so a node's affine form evaluates to its value at the
+  variables' values. `PInv`, `pinv_run`: the prover's record keeps each node's value its operands',
+  hidden `i`'s node `x_i + k_i`, auxiliary `j`'s node at its place. `record_holds`: with `rows_hold`,
+  every row holds as affine forms in the padded scalars (`affOf`, what the outer proof weighs).
 
 ## Padded scalars: `x + k` (Lemma P)
 
@@ -178,9 +185,9 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
 
 ## Hypotheses and scope
 
-* `FsSecret.Valid` (the witness valid: the plain walk accepts it, see `Rec.rows_hold`); it follows
-  from `Rec.rows_hold` once the pull-back's forms evaluate to the node values
-  (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here). `Secret.values` is a
+* `FsSecret.Accepts` (the witness an accepting execution: the plain walk accepts the hidden values
+  read; the walk stage's record is the prover's record of that program; the auxiliary values are its
+  products and inverses). `Secret.values` is a
   function of the stack mask. Giving up adds no `δ`: the predicates are public, the simulator checks
   the same. `δ` bounds how often an attempt gives up (`pr_not_good_le`, `retry_terminates`), for
   uniform challenges.
@@ -193,14 +200,43 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
 
 ## Still modelled
 
-* The parallel functions equal their sequential twins (each a Rust test): `EqTableTwin`,
-  `EvaluateLanesTwin` (`eq_table_and_evaluate_lanes_are_the_sequential_twins`) and `RingSumsTwin`
-  (`ring_sums_are_the_sequential_twin`).
+* The parallel functions equal their sequential twins: `EqTableTwin`, `EvaluateLanesTwin` and
+  `RingSumsTwin`, named hypotheses. Evidence, all Rust tests on the review branch's refactor
+  (`nubia/zk-mode-1dc2549-aeneas`): fixed cases (`eq_table_and_evaluate_lanes_are_the_sequential_twins`,
+  `ring_sums_are_the_sequential_twin`); seeded random cases at random sizes on each side of the
+  parallel thresholds (`twins_agree_on_random_sizes`: `ring_sums`' chunks of `2^10` cells, empty to
+  several and partial; `eq_table` to 17 variables, past `EQ_PAR_LEN = 2^16`; `evaluate_lanes` at
+  folds 3 to 6, up to `2^12` cells; no proptest in the tree); and the differential check below,
+  which compares the production functions' outputs with the extracted twins'. No bounded model check:
+  Kani models neither the thread pool (`parallel`, `std::thread`) nor the field's carry-less
+  multiplication intrinsics.
 * Keccak: `ood_points` (opaque, Keccak of the root), with the transcript's sponge and the seed's
   stream (`ZkStream`), taken as the model's `π` and as uniform, independent words
   (`LeanPcs.uniformWord`, `uniformElement`).
 * The field arithmetic: `E`'s and `K`'s operations are the statement's by definition
-  (`Extracted/*/FunsExternal.lean`).
+  (`Extracted/*/FunsExternal.lean`), pending the field's upstream proof.
 * The thread-local wrappers and operator impls of the recorder, one call each into the extracted
   methods (a thread-local is outside Aeneas's subset).
-* The extraction itself: Charon and Aeneas, trusted.
+* The extraction itself: Charon and Aeneas, trusted; checked differentially, not proved.
+
+## The extraction's differential check (`scripts/aeneas/diff.sh`, `check-all.sh aeneas`)
+
+At `scripts/aeneas/rev`, the Rust tests `aeneas_vectors` (run with `--ignored`) write test vectors;
+`scripts/aeneas/Diff.lean` runs the extracted functions on them (Aeneas's `Result` evaluated) and
+fails when one returns other than the Rust did:
+
+* the recorder: random walks of up to 31 calls (hidden reads, `+`, `· E`, `·`, `require_eq`,
+  `require_nonzero`, constants and nodes) into the extracted methods, each check's outcome, then the
+  rows, every result's symbol and value (`evaluate`), `aux_values` and a random `pull_back`;
+* the outer proof's `verify` at 2 to 300 rows, one proof cut short: the scalars it reads and the
+  challenges it draws are the Rust transcript's, in `verify`'s order;
+* `masks_hide` (full rank and short, `K`-valued, `K`-multiple and zero weights) and `claim_mask_weights`;
+* `Pads::pad`, hiding or not;
+* the term weights: `eq_table`, `ring_sums`, `evaluate_lanes` and `apply` (the Rust's production
+  functions against the extracted twins) and `value`.
+
+Not covered: the sponge (Keccak) and `ood_points`, so `ood_mask_weights` and the challenges' values;
+`prepare_on` and `products`, which call the opaque parallel functions; the field arithmetic, which
+is the statement's on both sides of the comparison only through the vectors' values (the Lean side
+computes with `E`'s definition, so an agreement also checks the Rust field on these values);
+`masks_full_rank`'s and the walk's paths beyond the vectors.
