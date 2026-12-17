@@ -709,16 +709,18 @@ def zk.spartan.eq_row_loop.body
   then
     let i1 ← row >>> k
     let i2 ← lift (i1 &&& 1#usize)
-    let e ←
-      if i2 = 1#usize
-      then Slice.index_usize r k
-      else
-        do
-        let e1 ← Slice.index_usize r k
-        field.E.Insts.CoreOpsArithAddEE.add acc e1
-    let acc2 ← field.E.Insts.CoreOpsArithMulEE.mul acc1 e
-    let k1 ← k + 1#usize
-    ok (cont (acc2, k1))
+    if i2 = 1#usize
+    then
+      let e ← Slice.index_usize r k
+      let acc2 ← field.E.Insts.CoreOpsArithMulAssignE.mul_assign acc1 e
+      let k1 ← k + 1#usize
+      ok (cont (acc2, k1))
+    else
+      let e ← Slice.index_usize r k
+      let e1 ← field.E.Insts.CoreOpsArithAddEE.add acc e
+      let acc2 ← field.E.Insts.CoreOpsArithMulAssignE.mul_assign acc1 e1
+      let k1 ← k + 1#usize
+      ok (cont (acc2, k1))
   else ok (done acc1)
 
 /-- [verifier::zk::spartan::eq_row]: loop 0:

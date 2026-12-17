@@ -92,33 +92,33 @@ theorem eq_row_loop_ok (r : Slice field.E) (row : Usize) :
     obtain ⟨i1, hi1, hcf⟩ := bind_eq_ok'.mp hcf
     have hv1 := shr_eq_ok hi1
     simp only [Std.lift, bind_ok] at hcf
-    obtain ⟨e, he, hcf⟩ := bind_eq_ok'.mp hcf
-    obtain ⟨acc2, hacc2, hcf⟩ := bind_eq_ok'.mp hcf
-    obtain ⟨k1, hk1, hcf⟩ := bind_eq_ok'.mp hcf
-    have hk1v := add_eq_ok hk1
-    simp only [Result.ok.injEq] at hcf
-    subst hcf
-    simp only at h
-    have h' := ih k1 acc2 out (by scalar_tac) (by unfold zk.spartan.eq_row_loop; exact h)
     have hlt : k.val < r.val.length := by scalar_tac
-    have hd : r.val.drop k.val = r.val[k.val] :: r.val.drop (k.val + 1) := by
-      exact List.drop_eq_getElem_cons hlt
     have hbit : (i1 &&& 1#usize) = 1#usize ↔ (row.val >>> k.val) % 2 = 1 := by
       rw [← hv1, UScalar.eq_equiv]; simp [Nat.and_one_is_mod]
-    have h1 : (1#usize).val = 1 := rfl
-    rw [h', hd, hk1v, h1, eqk, Nat.shiftRight_succ, ← mul_assoc]
-    congr 1
-    simp only [field.E.Insts.CoreOpsArithMulEE.mul, Result.ok.injEq] at hacc2
-    rw [← hacc2]
-    congr 1
-    by_cases hb : (row.val >>> k.val) % 2 = 1
-    · simp only [hbit.mpr hb, ite_true] at he
-      simp [← slice_index_val hlt he, show ¬ (row.val >>> k.val) % 2 = 0 by omega]
-    · have hb' : ¬ (i1 &&& 1#usize) = 1#usize := fun x ↦ hb (hbit.mp x)
-      simp only [hb', ite_false] at he
-      obtain ⟨x, hx, he⟩ := bind_eq_ok'.mp he
-      simp only [field.E.Insts.CoreOpsArithAddEE.add, Result.ok.injEq] at he
-      simp [← he, ← slice_index_val hlt hx, show (row.val >>> k.val) % 2 = 0 by omega]
+    have key : ∃ f acc2 k1, cf = ControlFlow.cont (acc2, k1) ∧ k1.val = k.val + 1 ∧ acc2 = acc * f ∧
+        f = (if (row.val >>> k.val) % 2 = 0 then 1 + r.val[k.val] else r.val[k.val]) := by
+      by_cases hb : (row.val >>> k.val) % 2 = 1
+      · simp only [hbit.mpr hb, ite_true] at hcf
+        obtain ⟨e, he, hcf⟩ := bind_eq_ok'.mp hcf
+        simp only [field.E.Insts.CoreOpsArithMulAssignE.mul_assign, bind_ok] at hcf
+        obtain ⟨k1, hk1, hcf⟩ := bind_eq_ok'.mp hcf
+        simp only [Result.ok.injEq] at hcf
+        exact ⟨e, _, k1, hcf.symm, add_eq_ok hk1, rfl,
+          by simp [← slice_index_val hlt he, show ¬ (row.val >>> k.val) % 2 = 0 by omega]⟩
+      · have hb' : ¬ (i1 &&& 1#usize) = 1#usize := fun x ↦ hb (hbit.mp x)
+        simp only [hb', ite_false] at hcf
+        obtain ⟨x, hx, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨e, he, hcf⟩ := bind_eq_ok'.mp hcf
+        simp only [field.E.Insts.CoreOpsArithAddEE.add, Result.ok.injEq] at he
+        simp only [field.E.Insts.CoreOpsArithMulAssignE.mul_assign, bind_ok] at hcf
+        obtain ⟨k1, hk1, hcf⟩ := bind_eq_ok'.mp hcf
+        simp only [Result.ok.injEq] at hcf
+        exact ⟨e, _, k1, hcf.symm, add_eq_ok hk1, rfl,
+          by simp [← he, ← slice_index_val hlt hx, show (row.val >>> k.val) % 2 = 0 by omega]⟩
+    obtain ⟨f, acc2, k1, rfl, hk1v, rfl, rfl⟩ := key
+    simp only at h
+    have h' := ih k1 _ out (by scalar_tac) (by unfold zk.spartan.eq_row_loop; exact h)
+    rw [h', List.drop_eq_getElem_cons hlt, hk1v, eqk, Nat.shiftRight_succ, ← mul_assoc]
 
 /-- **`eq_row` is `eq(r, row)`** (`eqk`). -/
 theorem eq_row_refines {r : Slice field.E} {row : Usize} {e : field.E}
