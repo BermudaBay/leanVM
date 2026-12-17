@@ -155,11 +155,21 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   twin `apply_seq`, which a Rust test checks; `eq_table`, the parallel `ring_sums` and
   `evaluate_lanes` opaque). `Extracted/Prepare.lean` proves `apply_seq` is `applyPhi`
   (`apply_seq_ok`), `value` the products' `prodValue` (`value_ok`), and `prepare_on`'s value the sum
-  of the values of the blocks each `products` call appends (`prepare_on_value`, `Appends`); each
-  term's block value (`Appends` for the three arms) is not yet proved. `Run.stackWeight` stays a
-  field of the `Run`; `hideWeights_of_extracted` (`Extracted/MaskWeights.lean`) derives
-  `HideWeights` from the extracted `ood_mask_weights` and `claim_mask_weights` when it is
-  `claimWeight` (`Run.Matches.stackWeight`).
+  of the values of the blocks each `products` call appends (`prepare_on_value`, `Appends`).
+  `Extracted/Products.lean` proves each arm's block (`appends_window`: the cell-wide window by
+  `eqk_append` at the lane bits, the narrower one on its cell, whose alignment the Rust now asserts;
+  `appends_ring`: `Φ(a b) = Σ_k bit_k(b) Φ(a unit_k)`, `bit_decomp`, `applyPhi_mul_bits`,
+  `ring_math`), so `prepare_on`'s value is `Σ_(i<N) termsWeight(i) · word(i)` (`prepare_on_weight`),
+  and the stack claim's value reveals `r.stackWeight` when the prover's terms are `claimWeight_terms`'
+  (`prepare_on_stackWeight`). `eq_table` and `evaluate_lanes` have sequential twins `eq_table_seq`
+  and `evaluate_lanes_seq` (extracted, `eq_table_seq_ok`, `evaluate_lanes_seq_ok`). Three named
+  hypotheses remain, each a Rust test: `EqTableTwin`, `EvaluateLanesTwin` (test
+  `eq_table_and_evaluate_lanes_are_the_sequential_twins`) and `RingSumsTwin` (test
+  `ring_sums_are_the_sequential_twin`): the parallel functions return their twins' results.
+  `Run.stackWeight` stays a field of the `Run`; `hideWeights_of_extracted`
+  (`Extracted/MaskWeights.lean`) derives `HideWeights` from the extracted `ood_mask_weights` and
+  `claim_mask_weights` when it is `claimWeight` (`Run.Matches.stackWeight`), at `wt t = termsWeight (ts t)`
+  for the prover's terms.
   `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
   values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
