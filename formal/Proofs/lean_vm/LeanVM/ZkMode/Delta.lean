@@ -8,15 +8,15 @@ public import LeanVM.Protocol.EndToEnd.Complete.Gkr
 /-!
 # The predicates fail with probability at most `δ`
 
-`zeroKnowledge_of_bad_le` adds `δ ≥ Pr(¬ Run.Good)`. This file bounds it for uniform public coins:
+`δ ≥ Pr(¬ Run.Good)` is the rate at which an attempt gives up (`Reject.retry_terminates`). This file
+bounds it for uniform challenges:
 the stack's two OOD points and mask point `p`, `λ`, the key's two OOD points, `α` and the outer
 point `r`, the dummy rows' weights being `eq(r, rows)` and `eq(r, rows + 1)` (`Run.Matches`). Then
 (`pr_not_good_le`)
 
   `Pr(¬ Run.Good) ≤ δ = 60 / 2^64 + (2 m_S + 2 m_K + 3 l + 2) / 2^192`,
 
-for stacks of `4 + m_S` and key vectors of `4 + m_K` variables and `l` outer rounds, and
-`zeroKnowledge_of_uniform` is `zeroKnowledge_of_bad_le` with it.
+for stacks of `4 + m_S` and key vectors of `4 + m_K` variables and `l` outer rounds.
 
 * **Ranks.** With the OOD point `z = z_low ++ z_high` and the mask at word `16 a`, an OOD weight on
   mask word `j` is `eq(j, z_low) · eq(a, z_high)` (`oodWeight_split`), and the claim's is
@@ -289,7 +289,7 @@ def Shape.delta (sh : Shape) : ℚ := 60 / 2 ^ 64 + (2 * sh.mS + 2 * sh.mK + 3 *
 
 /-- **A `Run` built from the challenges** `x`: the OOD points, `p`, `λ`, `α` and the outer point `r`
 are `x`'s; the plain claims vanish past the placements, before the stack's mask. -/
-structure Run.Matches {PS PK : Type} (r : Run PS PK) (sh : Shape) (x : Coord sh.mS sh.mK sh.l → E) :
+structure Run.Matches (r : Run) (sh : Shape) (x : Coord sh.mS sh.mK sh.l → E) :
     Prop where
   stackVars : r.stackVars = 4 + sh.mS
   stackOod : r.stackOod = (sLow x 0 ++ sHigh x 0, sLow x 1 ++ sHigh x 1)
@@ -328,7 +328,7 @@ theorem length_kLow {mS mK l : Nat} (x : Coord mS mK l → E) (k : Fin 2) : (kLo
   simp [kLow]
 
 /-- **Good challenges keep the predicates.** -/
-theorem Run.Matches.good {PS PK : Type} {r : Run PS PK} {sh : Shape} {x : Coord sh.mS sh.mK sh.l → E}
+theorem Run.Matches.good {r : Run} {sh : Shape} {x : Coord sh.mS sh.mK sh.l → E}
     (hm : r.Matches sh x) (hb : ¬ Bad sh x) : r.Good := by
   simp only [Bad, not_or] at hb
   obtain ⟨hS, hK, hS0, hS1, hK0, hK1, hlam, halpha, he₁, he₂, he₁₂⟩ := hb
@@ -507,12 +507,12 @@ theorem frac_bad_le (sh : Shape) : frac (Bad sh) ≤ sh.delta := by
   push_cast
   ring
 
-/-! ## The bound on `δ`, and zero knowledge with it -/
+/-! ## The bound on `δ` -/
 
 /-- **`Pr(¬ Run.Good) ≤ δ`** for uniform public coins: if the coordinates the predicates read are
 uniform and the `Run` is built from them (`Run.Matches`), the predicates fail with probability at
 most `sh.delta = 60 / 2^64 + (2 m_S + 2 m_K + 3 l + 2) / 2^192`. -/
-theorem pr_not_good_le {PS PK Ch : Type} (challenges : Coins Ch) (run : Ch → Run PS PK) (sh : Shape)
+theorem pr_not_good_le {Ch : Type} (challenges : Coins Ch) (run : Ch → Run) (sh : Shape)
     (coords : Ch → Coord sh.mS sh.mK sh.l → E) (hu : (coords <$> challenges).UniformOn Set.univ)
     (hm : ∀ ch, (run ch).Matches sh (coords ch)) :
     Pr challenges (fun ch ↦ ¬ (run ch).Good) ≤ sh.delta :=
@@ -521,22 +521,6 @@ theorem pr_not_good_le {PS PK Ch : Type} (challenges : Coins Ch) (run : Ch → R
         Pr_mono _ fun ch h ↦ by_contra fun hb ↦ h ((hm ch).good hb)
     _ = frac (Bad sh) := by rw [← Pr_map, Pr_uniform hu]
     _ ≤ sh.delta := frac_bad_le sh
-
-/-- **zk-mode proofs are zero knowledge, with `δ` bounded**: `zeroKnowledge_of_bad_le` at
-`δ = sh.delta` for public coins uniform on the coordinates `Run.Good` reads (`pr_not_good_le`). -/
-theorem zeroKnowledge_of_uniform {PS PK Statement Witness Ch : Type} (challenges : ZkPublic Statement → Coins Ch)
-    (run : ZkPublic Statement → Ch → Run PS PK)
-    (secret : (pub : ZkPublic Statement) → Witness → (ch : Ch) → Secret (run pub ch))
-    (pub : ZkPublic Statement) (w : Witness) (sh : Shape) (coords : Ch → Coord sh.mS sh.mK sh.l → E)
-    (hu : (coords <$> challenges pub).UniformOn Set.univ) (hm : ∀ ch, (run pub ch).Matches sh (coords ch))
-    {εS εK : Rat} (hεS : 0 ≤ εS) (hεK : 0 ≤ εK)
-    (hZS : ∀ ch, (run pub ch).stackOpening.Zk (run pub ch).stackClaim εS)
-    (hZK : ∀ ch, (run pub ch).keyOpening.Zk (run pub ch).keyClaim εK)
-    (hrows : ∀ ch, (secret pub w ch).RowsHold) :
-    Close (proverView challenges run secret pub w) (simulatorView challenges run pub)
-      (εS + εK + 1 / 2 ^ 192 + sh.delta) :=
-  zeroKnowledge_of_bad_le challenges run secret pub w hεS hεK
-    (pr_not_good_le (challenges pub) (run pub) sh coords hu hm) hZS hZK hrows
 
 end ZkMode
 

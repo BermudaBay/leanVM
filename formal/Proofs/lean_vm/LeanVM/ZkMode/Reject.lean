@@ -3,18 +3,15 @@ module
 public import LeanVM.ZkMode.Delta
 
 /-!
-# Rejection: zero knowledge with no `δ`
+# Rejection: how often the prover proves again
 
-The prover proves again on challenges that break `Run.Good`, and the verifier rejects them (§4.1;
-`MAX_ZK_ATTEMPTS`, `prove_zk`). The predicates are public functions of the challenges, so both the
-prover and the simulator draw the challenges from `retry`: the law drawn again while `Run.Good`
-fails, at most `n` times, `none` when every attempt failed (the prover's error, public).
+The prover proves again when an attempt breaks `Run.Good`, at most `n` times (§4.1;
+`MAX_ZK_ATTEMPTS`, `prove_zk`); zero knowledge with it is `zeroKnowledge_holds` (`Hybrid.lean`).
+Here, for uniform challenges, `retry` draws them again while `Run.Good` fails:
 
 * `retry_good`: every challenge `retry` gives keeps the predicates, by construction.
 * `Pr_retry_some`: its law on a challenge is the law's on `Good` scaled by `Σ_(k<n) q^k`,
-  `q = Pr(¬Good)`: the law conditioned on `Good`, with the rest on `none`.
-* `zeroKnowledge_holds`, the headline, rejection being the protocol: the prover's and the
-  simulator's views over `retry` are within `εS + εK + 1/2^192`, no `δ`.
+  `q = Pr(¬Good)`.
 * `Pr_retry_none`, `Exp_attempts`: the prover gives up with probability `q^n`, and draws
   `Σ_(k<n) q^k ≤ 1/(1 - q)` challenges on average; with `q ≤ δ` (`pr_not_good_le`), `δ^n` and
   `1/(1 - δ)` (`retry_terminates`).
@@ -158,55 +155,16 @@ theorem geom_le {q δ : Rat} (hq : 0 ≤ q) (hqδ : q ≤ δ) (hδ : δ < 1) (n 
   rw [le_div_iff₀ (by linarith)]
   nlinarith
 
-/-! ## Zero knowledge with rejection -/
+/-! ## Termination -/
 
 section Game
 
-variable {PS PK Statement Witness Ch : Type}
-
-/-- **The prover's game with rejection**: the challenges drawn again while `Run.Good` fails, then
-the honest view; `none` when it gives up. -/
-noncomputable def proverViewReject (challenges : ZkPublic Statement → Coins Ch)
-    (run : ZkPublic Statement → Ch → Run PS PK)
-    (secret : (pub : ZkPublic Statement) → Witness → (ch : Ch) → Secret (run pub ch))
-    (pub : ZkPublic Statement) (w : Witness) (n : Nat) : Coins (Option (Σ ch, View (run pub ch))) := do
-  match ← retry (challenges pub) (fun ch ↦ (run pub ch).Good) n with
-  | none => pure none
-  | some ch => (fun v ↦ some ⟨ch, v⟩) <$> real (run pub ch) (secret pub w ch)
-
-/-- **The simulator with rejection**: the same draws, then `ideal`. -/
-noncomputable def simulatorViewReject (challenges : ZkPublic Statement → Coins Ch)
-    (run : ZkPublic Statement → Ch → Run PS PK) (pub : ZkPublic Statement) (n : Nat) :
-    Coins (Option (Σ ch, View (run pub ch))) := do
-  match ← retry (challenges pub) (fun ch ↦ (run pub ch).Good) n with
-  | none => pure none
-  | some ch => (fun v ↦ some ⟨ch, v⟩) <$> ideal (run pub ch)
-
-/-- **zk-mode proofs are zero knowledge, with rejection**: when the prover draws again and the
-verifier rejects on challenges that break `Run.Good`, the prover's view is within
-`εS + εK + 1/2^192` of the simulator's, with no `δ`: every challenge either draws keeps the
-predicates (`retry_good`), and `zeroKnowledge_at` holds at each. The headline: rejection is the
-protocol (`prove_zk`'s retries, the verifier's checks). -/
-theorem zeroKnowledge_holds (challenges : ZkPublic Statement → Coins Ch)
-    (run : ZkPublic Statement → Ch → Run PS PK)
-    (secret : (pub : ZkPublic Statement) → Witness → (ch : Ch) → Secret (run pub ch))
-    (pub : ZkPublic Statement) (w : Witness) (n : Nat) {εS εK : Rat} (hεS : 0 ≤ εS) (hεK : 0 ≤ εK)
-    (hZS : ∀ ch, (run pub ch).stackOpening.Zk (run pub ch).stackClaim εS)
-    (hZK : ∀ ch, (run pub ch).keyOpening.Zk (run pub ch).keyClaim εK)
-    (hrows : ∀ ch, (secret pub w ch).RowsHold) :
-    Close (proverViewReject challenges run secret pub w n) (simulatorViewReject challenges run pub n)
-      (εS + εK + 1 / 2 ^ 192) :=
-  Close.bind_right_on _ (retry_good _ _ n) fun o ho ↦ by
-    cases o with
-    | none => exact (Close.refl _).mono (by positivity)
-    | some ch =>
-      exact (zeroKnowledge_at (run pub ch) (ho ch rfl) (secret pub w ch) (hZS ch) (hZK ch)
-        (hrows ch)).map _
+variable {Ch : Type}
 
 /-- **Termination and retries**: for public coins uniform on the coordinates `Run.Good` reads
 (`pr_not_good_le`), the prover gives up after `n` attempts with probability at most `δ^n` and draws
 at most `1/(1 - δ)` challenges on average, `δ = sh.delta < 1`. -/
-theorem retry_terminates (challenges : Coins Ch) (run : Ch → Run PS PK) (sh : Shape)
+theorem retry_terminates (challenges : Coins Ch) (run : Ch → Run) (sh : Shape)
     (coords : Ch → Coord sh.mS sh.mK sh.l → E) (hu : (coords <$> challenges).UniformOn Set.univ)
     (hm : ∀ ch, (run ch).Matches sh (coords ch)) (hδ : sh.delta < 1) (n : Nat) :
     Pr (retry challenges (fun ch ↦ (run ch).Good) n) (· = none) ≤ sh.delta ^ n ∧
