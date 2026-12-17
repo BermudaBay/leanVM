@@ -156,12 +156,11 @@ noncomputable def idealEnv (env : EnvComp Bool) : Rpm.Coins Bool :=
 
 /-! ## The statement -/
 
-/-- **The bound for `k` openings and `Q` calls**: each opening's Merkle-lazy and words' errors at
-the calls of everything around it, the other openings' honest calls (`2^82` each, `HonestCalls`)
-included, and one transfer for all the calls:
-`k ((Q + k 2^82) + 2^52) / 2^128 + (Q + k 2^82)² / 2^508`. -/
+/-- **The bound for `k` commitments and `Q` calls**: one transfer for all the calls, the honest
+side's `2^34` a commitment and an opening included, and, per handle, the words' step and the
+Merkle-lazy step: `(Q + k 2^34)² / 2^508 + k (Q + k 2^35) / 2^188` (`envZeroKnowledge`). -/
 def envZeroKnowledgeBound (Q k : Nat) : Rat :=
-  k * (((Q : Rat) + k * 2 ^ 82 + 2 ^ 52) / 2 ^ 128) + ((Q : Rat) + k * 2 ^ 82) ^ 2 / 2 ^ 508
+  ((Q + k * 2 ^ 34 : ℕ) : Rat) ^ 2 / 2 ^ 508 + k * (((Q + k * 2 ^ 35 : ℕ) : Rat) / 2 ^ 188)
 
 /-- **Lemma Z inside an environment**: for every environment of at most `Q` calls of `π` and `π⁻¹`
 and at most `k` commitments, the real and ideal worlds output `true` with probabilities within
