@@ -184,8 +184,8 @@ def keyClaim (w : Nat → K) : (Fin 2 → E) × E := (r.keyOodOf w, reveal (2 ^ 
 theorem key_fits : r.keyMaskAt + 16 ≤ 2 ^ r.keyVars := keyPlace_fits r.entries
 
 /-- **The predicates on public values** the prover checks, proving again on a failure, and the
-simulator keeps alike (§4.1): the masks fit and have full rank (Lemma E), `α ≠ 0`, `e₁, e₂ ≠ 0` and
-`e₁ ≠ e₂` (Lemma S). -/
+simulator keeps alike (§4.1): the masks fit and have full rank (Lemma E), `α ≠ 0` (checked as `α` is
+drawn), `e₁, e₂ ≠ 0` and `e₁ ≠ e₂` (`challenges_hide`, after the rounds) (Lemma S). -/
 structure Good : Prop where
   stackOod_length : r.stackOod.1.length = r.stackVars ∧ r.stackOod.2.length = r.stackVars
   stack_fits : r.stackMaskAt + 16 ≤ 2 ^ r.stackVars
