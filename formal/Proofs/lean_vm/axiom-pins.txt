@@ -123,4 +123,7 @@ ZkMode.Extracted.masks_hide_uniform
 ZkMode.Extracted.pad_ok
 ZkMode.Extracted.padAll_ok
 ZkMode.Extracted.pads_refine
+ZkMode.Extracted.walkInv_run
+ZkMode.Extracted.sentBy_of_walkInv
+ZkMode.Extracted.outer_verify_walk
 ZkMode.Extracted.pull_back_len

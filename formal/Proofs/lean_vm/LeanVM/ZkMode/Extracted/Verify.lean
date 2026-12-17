@@ -109,12 +109,11 @@ theorem ofFn_point {R : Run} {l : Nat} {c : Nat → E} (hl : l = R.rounds) (hp :
 /-- **`outer::verify` is the model's outer verifier.** When it accepts: the record has the announced
 shape, the auxiliary values' nodes carry the next sent values (`readAux`), and on the scalars sent
 after them, with the `Run`'s challenges the transcript's, Lemma S's checks hold, the row claim is
-`Run.rowEntry`/`Run.rowValue` and the mask claim `Run.maskEntry`/`Run.maskValue`. `SentBy` on the
-read record is the walk's (`sentBy_walk`). -/
+`Run.rowEntry`/`Run.rowValue` and the mask claim `Run.maskEntry`/`Run.maskValue`, for sent values
+`s` that the read record's key nodes carry (`SentBy`, the walk's: `outer_verify_walk`). -/
 theorem outer_verify_refines {tr tr' : transcript.Transcript} {r r' : zk.record.Recorder}
     {sh : zk.outer.KeyShape} {out : Array (alloc.vec.Vec field.E × field.E) 2#usize}
-    (h : zk.outer.verify tr r sh = .ok (.Ok out, tr', r')) (R : Run) {s : Rec.Var → E}
-    (hs : SentBy (lift r').nodes sh.hidden.val sh.aux.val s) (hrows : R.rows = r.rows.val.length)
+    (h : zk.outer.verify tr r sh = .ok (.Ok out, tr', r')) (R : Run) (hrows : R.rows = r.rows.val.length)
     (hpad : R.padded = sh.hidden.val + sh.aux.val) (hrounds : R.rounds = Rec.logRows (R.rows + 2))
     (hrec : ∀ x k, R.record x k = affOf (lift r').nodes sh.hidden.val R.padded (sideAt (rowOf r' x) k))
     (htau : ∀ i, R.tau i = tr.coins i) (halpha : R.alpha = tr.coins R.rounds)
@@ -130,6 +129,7 @@ theorem outer_verify_refines {tr tr' : transcript.Transcript} {r r' : zk.record.
       (lift r').nodes = readAux (lift r).aux 0 sh.aux.val tr.sent (lift r).nodes ∧
       R.alpha ≠ 0 ∧ R.e₁ ≠ 0 ∧ R.e₂ ≠ 0 ∧ R.e₁ ≠ R.e₂ ∧
       tr'.sent = tr.sent.drop (sh.aux.val + (1 + 2 * R.rounds) + 3) ∧
+      ∀ s, SentBy (lift r').nodes sh.hidden.val sh.aux.val s →
       ∃ p m, out.val = [p, m] ∧ (∀ e, p.1.val.getD e 0 = R.rowEntry e) ∧
         p.2 = R.rowValue (fun i ↦ s (varOf sh.hidden.val i)) o ∧
         (∀ e, m.1.val.getD e 0 = R.maskEntry e) ∧ m.2 = R.maskValue o := by
@@ -191,15 +191,16 @@ theorem outer_verify_refines {tr tr' : transcript.Transcript} {r r' : zk.record.
   obtain ⟨hme, hmentry⟩ := mask_weights_refines hloop (from_elem_zero hmw0) R (by rw [hmw, hpt])
   have hval : rc.value = o.2.1.1 + R.gamma * (o.2.1.2 + R.gamma * o.2.2) := by
     rw [hrv, hsides, hgamma, ← hlr]; simp [List.drop_drop, Nat.add_comm]
-  obtain ⟨hpe, hpv⟩ := row_claim_refines hp hsh' R hs hrows hpad hrounds (by rw [hrp, ← hpt])
-    (by rw [hrg, hgamma, hlr]) hrec o hval
   refine ⟨hks, ⟨_, rfl⟩, hnodes, by rw [halpha, ← hlr]; exact hal, ?_, ?_, ?_, ?_, ?_⟩
   · unfold Run.e₁ Run.eqr; rw [hpt, show R.rows = n.val - 2 by omega]; exact he1
   · unfold Run.e₂ Run.eqr; rw [hpt, show R.rows + 1 = n.val - 1 by omega]; exact he2
   · unfold Run.e₁ Run.e₂ Run.eqr; rw [hpt, show R.rows = n.val - 2 by omega,
       show n.val - 2 + 1 = n.val - 1 by omega]; exact he12
   · rw [htr, hlr]; simp [List.drop_drop]
-  · refine ⟨_, _, rfl, hpe, hpv, hmentry, ?_⟩
+  · intro s hs
+    obtain ⟨hpe, hpv⟩ := row_claim_refines hp hsh' R hs hrows hpad hrounds (by rw [hrp, ← hpt])
+      (by rw [hrg, hgamma, hlr]) hrec o hval
+    refine ⟨_, _, rfl, hpe, hpv, hmentry, ?_⟩
     refine hme.trans ?_
     exact verify_maskValue hv hl R o hlr.symm htau (by rw [halpha, hlr]) (by intro i; rw [hpoint, hlr])
       hsg hmsg (by rw [hsides, hlr]; simp [List.drop_drop])
