@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The zk Rust extracted by Charon and Aeneas (`LeanVM/ZkMode/Extracted`): the verifier's `zk` module and
-# `lean_vm_zk::masks_full_rank` and `masks_hide`. Runs both on the Rust at REV
+# `lean_vm_zk::masks_full_rank` and `masks_hide`, and the prover's `Pads::pad`. Runs both on the Rust at REV
 # (a scratch worktree) and writes the generated `Types.lean` and `Funs.lean` of each crate; `--check`
 # fails when they differ from the checked-in ones. The externals (`*External.lean`) are written by hand:
 # the field `E` is opaque (its arithmetic is the statement's, `Spec/Field.lean`).
@@ -51,4 +51,6 @@ extract crates/verifier verifier Verifier \
   --exclude "{impl core::ops::arith::MulAssign<_> for $R::Sym}"
 extract crates/lean_vm_zk lean_vm_zk Zk --start-from lean_vm_zk::masks_full_rank --start-from lean_vm_zk::masks_hide \
   --opaque verifier --opaque lean_pcs_verifier
+extract crates/prover/fiat_shamir_prover fiat_shamir_prover Pads \
+  --start-from fiat_shamir_prover::transcript::Pads::pad --opaque primitives
 exit $status
