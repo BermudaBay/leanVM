@@ -133,6 +133,17 @@ ZkMode.Extracted.apply_seq_ok
 ZkMode.Extracted.value_ok
 ZkMode.Extracted.prepare_on_value
 ZkMode.Extracted.hideWeights_of_extracted
+ZkMode.Extracted.eq_table_seq_ok
+ZkMode.Extracted.evaluate_lanes_seq_ok
+ZkMode.Extracted.bit_decomp
+ZkMode.Extracted.applyPhi_mul_bits
+ZkMode.Extracted.unit_ok
+ZkMode.Extracted.ring_math
+ZkMode.Extracted.appends_window
+ZkMode.Extracted.appends_ring
+ZkMode.Extracted.products_appends
+ZkMode.Extracted.prepare_on_weight
+ZkMode.Extracted.prepare_on_stackWeight
 ZkMode.Extracted.pad_ok
 ZkMode.Extracted.padAll_ok
 ZkMode.Extracted.pads_refine
