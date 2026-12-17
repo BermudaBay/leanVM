@@ -52,6 +52,32 @@ theorem Exp_map (f : α → β) (c : Coins α) (h : β → Rat) :
     Exp (f <$> c) h = Exp c (h ∘ f) := by
   rw [← bind_pure_comp, Exp_bind]; rfl
 
+/-- The mean of a finite sum of tests is the sum of their means. -/
+theorem Exp_sum {ι : Type} (S : Finset ι) (c : Coins α) (u : ι → α → Rat) :
+    Exp c (fun a ↦ ∑ i ∈ S, u i a) = ∑ i ∈ S, Exp c (u i) := by
+  induction c with
+  | pure a => rfl
+  | query n k ih =>
+    simp only [Exp_query, ih, List.sum_ofFn, Finset.sum_div]
+    rw [Finset.sum_comm]
+
+theorem Exp_div_const (c : Coins α) (u : α → Rat) (q : Rat) :
+    Exp c (fun a ↦ u a / q) = Exp c u / q := by
+  induction c with
+  | pure a => rfl
+  | query n k ih =>
+    simp only [Exp_query, ih, List.sum_ofFn, Finset.sum_div]
+    exact Finset.sum_congr rfl fun _ _ ↦ div_right_comm (_ : Rat) _ _
+
+/-- **Fubini for coins**: two independent draws averaged in either order. -/
+theorem Exp_comm (c₁ : Coins α) (c₂ : Coins β) (g : α → β → Rat) :
+    Exp c₁ (fun a ↦ Exp c₂ (g a)) = Exp c₂ (fun b ↦ Exp c₁ (fun a ↦ g a b)) := by
+  induction c₁ with
+  | pure a => rfl
+  | query n k ih =>
+    simp only [Exp_query, ih, List.sum_ofFn]
+    rw [Exp_div_const, ← Exp_sum]
+
 /-- The mean of a test bounded by `[lo, hi]` lies in `[lo, hi]`. -/
 theorem Exp_mem (c : Coins α) {h : α → Rat} {lo hi : Rat} (hh : ∀ a, lo ≤ h a ∧ h a ≤ hi) :
     lo ≤ Exp c h ∧ Exp c h ≤ hi := by
@@ -156,6 +182,14 @@ theorem bind_right (c : Coins α) {f g : α → Coins β} {ε : Rat} (h : ∀ a,
   have := Exp_mem c hd
   rw [Exp_sub] at this
   constructor <;> linarith [this.1, this.2]
+
+/-- **Independent draws commute.** -/
+theorem bind_comm (c₁ : Coins α) (c₂ : Coins β) (f : α → β → Coins γ) :
+    Close (do let a ← c₁; let b ← c₂; f a b) (do let b ← c₂; let a ← c₁; f a b) 0 := by
+  intro t _
+  simp only [Exp_bind]
+  rw [Exp_comm c₁ c₂ fun a b ↦ Exp (f a b) t]
+  simp
 
 /-- **A common suffix**: post-processing keeps the distance. -/
 theorem bind_left {c d : Coins α} {ε : Rat} (h : Close c d ε) (f : α → Coins β) :
