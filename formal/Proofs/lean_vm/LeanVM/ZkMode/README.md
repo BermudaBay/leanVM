@@ -149,8 +149,17 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   `claimWeight` a term weight (`claimWeight_terms`), its mask window `claim_mask_weights`' entries
   (`window_weight_mask`). The ring term's sums run in parallel (`ring_sums`, `parallel::map_reduce`);
   its sequential twin `ring_sums_seq` (while loops, a Rust test checks they agree) is extracted
-  (`Extracted/Terms`, `primitives` opaque but `F64`), not yet proved. `products`, `prepare` and
-  `Prepared::value` are not extracted: `Run.stackWeight` stays a field of the `Run`.
+  (`Extracted/Terms`, `primitives` opaque but `F64`) and proved the model's `ringSum`
+  (`Extracted/RingSums.lean`, `ring_sums_seq_refines`). `products`, `prepare_on` (`prepare` on level
+  0's fold and words) and `value` are extracted (while loops; `products` calls `apply`'s sequential
+  twin `apply_seq`, which a Rust test checks; `eq_table`, the parallel `ring_sums` and
+  `evaluate_lanes` opaque). `Extracted/Prepare.lean` proves `apply_seq` is `applyPhi`
+  (`apply_seq_ok`), `value` the products' `prodValue` (`value_ok`), and `prepare_on`'s value the sum
+  of the values of the blocks each `products` call appends (`prepare_on_value`, `Appends`); each
+  term's block value (`Appends` for the three arms) is not yet proved. `Run.stackWeight` stays a
+  field of the `Run`; `hideWeights_of_extracted` (`Extracted/MaskWeights.lean`) derives
+  `HideWeights` from the extracted `ood_mask_weights` and `claim_mask_weights` when it is
+  `claimWeight` (`Run.Matches.stackWeight`).
   `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
   values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
