@@ -36,6 +36,7 @@ public import LeanVM.ZkMode.Adaptive
 public import LeanVM.ZkMode.Rec
 public import LeanVM.ZkMode.Extracted.Rec
 public import LeanVM.ZkMode.Extracted.Spartan
+public import LeanVM.ZkMode.Extracted.Outer
 
 public section
 
@@ -199,6 +200,42 @@ info: 'ZkMode.Extracted.verify_maskValue' depends on axioms: [propext, Classical
 -/
 #guard_msgs in
 #print axioms ZkMode.Extracted.verify_maskValue
+
+/--
+info: 'ZkMode.Extracted.keys_at_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.keys_at_refines
+
+/--
+info: 'ZkMode.Extracted.entries_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.entries_refines
+
+/--
+info: 'ZkMode.Extracted.of_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.of_refines
+
+/--
+info: 'ZkMode.Extracted.row_claim_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.row_claim_refines
+
+/--
+info: 'ZkMode.Extracted.mask_weights_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.mask_weights_refines
+
+/--
+info: 'ZkMode.Extracted.pull_back_len' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.pull_back_len
 
 /--
 info: 'ZkMode.zeroKnowledge_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
