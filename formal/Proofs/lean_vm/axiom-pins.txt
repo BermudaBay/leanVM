@@ -122,6 +122,10 @@ ZkMode.Extracted.masks_full_rank_ood
 ZkMode.Extracted.masks_hide_good
 ZkMode.Extracted.masks_hide_iff_good
 ZkMode.Extracted.masks_hide_uniform
+ZkMode.Extracted.eq_on_mask_ok
+ZkMode.Extracted.ood_mask_weights_refines
+ZkMode.Extracted.claim_mask_weights_refines
+ZkMode.Extracted.claim_mask_weights_onMask
 ZkMode.Extracted.pad_ok
 ZkMode.Extracted.padAll_ok
 ZkMode.Extracted.pads_refine
