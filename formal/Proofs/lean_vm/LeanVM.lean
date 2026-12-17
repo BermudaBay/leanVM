@@ -39,6 +39,7 @@ public import LeanVM.ZkMode.Extracted.Spartan
 public import LeanVM.ZkMode.Extracted.Outer
 public import LeanVM.ZkMode.Extracted.Verify
 public import LeanVM.ZkMode.Extracted.Masks
+public import LeanVM.ZkMode.Extracted.Hide
 
 public section
 

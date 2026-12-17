@@ -371,4 +371,17 @@ def masks_full_rank
   let i := alloc.vec.Vec.len rows1
   ok (rank = i)
 
+/-- [lean_vm_zk::masks_hide]:
+    Source: 'crates/lean_vm_zk/src/lib.rs', lines 135:0-137:1
+    Visibility: public -/
+def masks_hide
+  (stack : Slice (alloc.vec.Vec verifier.field.E))
+  (key_ood : Slice (alloc.vec.Vec verifier.field.E)) :
+  Result Bool
+  := do
+  let b ← masks_full_rank stack
+  if b
+  then masks_full_rank key_ood
+  else ok false
+
 end lean_vm_zk

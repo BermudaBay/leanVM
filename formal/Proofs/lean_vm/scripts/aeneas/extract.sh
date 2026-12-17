@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The zk Rust extracted by Charon and Aeneas (`LeanVM/ZkMode/Extracted`): the verifier's `zk` module and
-# `lean_vm_zk::masks_full_rank`. Runs both on the Rust at REV
+# `lean_vm_zk::masks_full_rank` and `masks_hide`. Runs both on the Rust at REV
 # (a scratch worktree) and writes the generated `Types.lean` and `Funs.lean` of each crate; `--check`
 # fails when they differ from the checked-in ones. The externals (`*External.lean`) are written by hand:
 # the field `E` is opaque (its arithmetic is the statement's, `Spec/Field.lean`).
@@ -24,7 +24,7 @@ extract() {
   local dir=$1 crate=$2 out=$3; shift 3
   (cd "$work/src/$dir" && charon cargo --preset=aeneas "$@" --dest-file "$work/$crate.llbc" 2>&1 | grep -iE "error|warning: failed" || true)
   aeneas -backend lean -dest "$work/lean" -subdir "LeanVM/ZkMode/Extracted/$out" -split-files \
-    -no-progress-bar -abort-on-error "$work/$crate.llbc" >/dev/null
+    -no-progress-bar -abort-on-error "$work/$crate.llbc" >"$work/ae.log" 2>&1 || { grep -m5 -i error "$work/ae.log"; exit 1; }
   for f in Types Funs; do
     local got=$work/lean/LeanVM/ZkMode/Extracted/$out/$f.lean
     # The one generated option the escape scan forbids; the linter it turns off is not on here.
@@ -49,6 +49,6 @@ extract crates/verifier verifier Verifier \
   --exclude "{impl core::ops::arith::Add<_> for $R::Sym}" --exclude "{impl core::ops::arith::Mul<_> for $R::Sym}" \
   --exclude "{impl core::ops::arith::AddAssign<_> for $R::Sym}" \
   --exclude "{impl core::ops::arith::MulAssign<_> for $R::Sym}"
-extract crates/lean_vm_zk lean_vm_zk Zk --start-from lean_vm_zk::masks_full_rank \
+extract crates/lean_vm_zk lean_vm_zk Zk --start-from lean_vm_zk::masks_full_rank --start-from lean_vm_zk::masks_hide \
   --opaque verifier --opaque lean_pcs_verifier
 exit $status
