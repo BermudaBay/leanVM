@@ -78,6 +78,7 @@ ZkMode.Rec.run_dry_isSome
 ZkMode.Rec.srun_counts
 ZkMode.Rec.keys_eq
 ZkMode.Rec.keyPlace_eq
+ZkMode.Rec.rows_hold
 ZkMode.zeroKnowledge_holds
 ZkMode.zkReal_close_ideal
 ZkMode.attempt_calls
