@@ -579,11 +579,14 @@ prover_diff() {
   rm -rf "$pd"
 }
 
-# `aeneas`: the zk Rust that Charon and Aeneas extract (`LeanVM/ZkMode/Extracted`) is current.
+# `aeneas`: the zk Rust that Charon and Aeneas extract (`LeanVM/ZkMode/Extracted`) is current, and the extracted
+# functions agree with the Rust on its test vectors.
 aeneas() {
   Proofs/lean_vm/scripts/aeneas/bootstrap.sh
   step "aeneas: the extracted zk Rust is current (scripts/aeneas/extract.sh --check)"
   Proofs/lean_vm/scripts/aeneas/extract.sh --check || fail "aeneas: the extracted Rust is stale (extract.sh)"
+  step "aeneas: the extracted functions return what the Rust returns on its test vectors (scripts/aeneas/diff.sh)"
+  Proofs/lean_vm/scripts/aeneas/diff.sh || fail "aeneas: the extraction's differential check (diff.sh)"
 }
 
 # `lean`: the eight Lean projects; `vectors`: the checks against leanVM's Rust.
