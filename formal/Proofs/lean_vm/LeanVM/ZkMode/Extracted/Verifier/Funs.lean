@@ -51,6 +51,1023 @@ def require
   then ok (core.result.Result.Ok ())
   else ok (core.result.Result.Err error)
 
+/-- [verifier::zk::outer::DUMMIES]
+    Source: 'crates/verifier/src/zk/outer.rs', lines 17:0-17:29
+    Visibility: public -/
+@[global_simps, irreducible] def zk.outer.DUMMIES : Std.Usize := 6#usize
+
+/-- [verifier::zk::outer::{impl core::clone::Clone for verifier::zk::outer::KeyShape}::clone]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 20:9-20:14
+    Visibility: public -/
+def zk.outer.KeyShape.Insts.CoreCloneClone.clone
+  (self : zk.outer.KeyShape) : Result zk.outer.KeyShape := do
+  ok self
+
+/-- Trait implementation: [verifier::zk::outer::{impl core::clone::Clone for verifier::zk::outer::KeyShape}]
+    Source: 'crates/verifier/src/zk/outer.rs', lines 20:9-20:14 -/
+@[reducible]
+def zk.outer.KeyShape.Insts.CoreCloneClone : core.clone.Clone zk.outer.KeyShape
+  := {
+  clone := zk.outer.KeyShape.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [verifier::zk::outer::{impl core::marker::Copy for verifier::zk::outer::KeyShape}]
+    Source: 'crates/verifier/src/zk/outer.rs', lines 20:16-20:20 -/
+@[reducible]
+def zk.outer.KeyShape.Insts.CoreMarkerCopy : core.marker.Copy zk.outer.KeyShape
+  := {
+  cloneInst := zk.outer.KeyShape.Insts.CoreCloneClone
+}
+
+/-- [verifier::zk::outer::{impl core::cmp::PartialEq<verifier::zk::outer::KeyShape> for verifier::zk::outer::KeyShape}::eq]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 20:38-20:47
+    Visibility: public -/
+def zk.outer.KeyShape.Insts.CoreCmpPartialEqKeyShape.eq
+  (self : zk.outer.KeyShape) (other : zk.outer.KeyShape) : Result Bool := do
+  if self.hidden = other.hidden
+  then if self.aux = other.aux
+       then ok (self.rows = other.rows)
+       else ok false
+  else ok false
+
+/-- Trait implementation: [verifier::zk::outer::{impl core::cmp::PartialEq<verifier::zk::outer::KeyShape> for verifier::zk::outer::KeyShape}]
+    Source: 'crates/verifier/src/zk/outer.rs', lines 20:38-20:47 -/
+@[reducible]
+impl_def zk.outer.KeyShape.Insts.CoreCmpPartialEqKeyShape : core.cmp.PartialEq
+  zk.outer.KeyShape zk.outer.KeyShape := {
+  eq := zk.outer.KeyShape.Insts.CoreCmpPartialEqKeyShape.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    zk.outer.KeyShape.Insts.CoreCmpPartialEqKeyShape
+}
+
+/-- Trait implementation: [verifier::zk::outer::{impl core::marker::StructuralPartialEq for verifier::zk::outer::KeyShape}]
+    Source: 'crates/verifier/src/zk/outer.rs', lines 20:38-20:47 -/
+@[reducible]
+def zk.outer.KeyShape.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq zk.outer.KeyShape := {
+}
+
+/-- [verifier::zk::outer::{impl core::cmp::Eq for verifier::zk::outer::KeyShape}::assert_fields_are_eq]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 20:49-20:51
+    Visibility: public -/
+def zk.outer.KeyShape.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : zk.outer.KeyShape) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [verifier::zk::outer::{impl core::cmp::Eq for verifier::zk::outer::KeyShape}]
+    Source: 'crates/verifier/src/zk/outer.rs', lines 20:49-20:51 -/
+@[reducible]
+def zk.outer.KeyShape.Insts.CoreCmpEq : core.cmp.Eq zk.outer.KeyShape := {
+  partialEqInst := zk.outer.KeyShape.Insts.CoreCmpPartialEqKeyShape
+  assert_fields_are_eq :=
+    zk.outer.KeyShape.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [verifier::zk::record::{verifier::zk::record::Recorder}::rows]:
+    Source: 'crates/verifier/src/zk/record.rs', lines 260:4-262:5
+    Visibility: public -/
+def zk.record.Recorder.impl.rows
+  (self : zk.record.Recorder) :
+  Result (Slice (Array zk.record.Sym 3#usize))
+  := do
+  ok (alloc.vec.Vec.deref self.rows)
+
+/-- [verifier::zk::record::{verifier::zk::record::Recorder}::n_aux]:
+    Source: 'crates/verifier/src/zk/record.rs', lines 255:4-257:5
+    Visibility: public -/
+def zk.record.Recorder.n_aux
+  (self : zk.record.Recorder) : Result Std.Usize := do
+  ok (alloc.vec.Vec.len self.aux)
+
+/-- [verifier::zk::record::{verifier::zk::record::Recorder}::hidden]:
+    Source: 'crates/verifier/src/zk/record.rs', lines 250:4-252:5
+    Visibility: public -/
+def zk.record.Recorder.impl.hidden
+  (self : zk.record.Recorder) : Result Std.Usize := do
+  ok self.hidden
+
+/-- [verifier::zk::outer::{verifier::zk::outer::KeyShape}::of]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 29:4-35:5
+    Visibility: public -/
+def zk.outer.KeyShape.of
+  (recorder : zk.record.Recorder) : Result zk.outer.KeyShape := do
+  let i ← zk.record.Recorder.impl.hidden recorder
+  let i1 ← zk.record.Recorder.n_aux recorder
+  let s ← zk.record.Recorder.impl.rows recorder
+  let i2 := Slice.len s
+  ok { hidden := i, aux := i1, rows := i2 }
+
+/-- [verifier::zk::outer::{verifier::zk::outer::KeyShape}::n_rows]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 38:4-40:5
+    Visibility: public -/
+def zk.outer.KeyShape.n_rows
+  (self : zk.outer.KeyShape) : Result Std.Usize := do
+  self.rows + 2#usize
+
+/-- [verifier::zk::outer::{verifier::zk::outer::KeyShape}::mask_at]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 43:4-45:5
+    Visibility: public -/
+def zk.outer.KeyShape.mask_at
+  (self : zk.outer.KeyShape) : Result Std.Usize := do
+  ok zk.outer.DUMMIES
+
+/-- [verifier::zk::spartan::mask_len]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 41:0-43:1
+    Visibility: public -/
+def zk.spartan.mask_len (log_rows : Std.Usize) : Result Std.Usize := do
+  let i ← 2#usize * log_rows
+  1#usize + i
+
+/-- [verifier::zk::spartan::log_rows]: loop body 0:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 34:4-36:5
+    Visibility: public -/
+@[rust_loop_body]
+def zk.spartan.log_rows_loop.body
+  (n_rows : Std.Usize) (log : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i ← 1#usize <<< log
+  if i < n_rows
+  then let log1 ← log + 1#usize
+       ok (cont log1)
+  else ok (done log)
+
+/-- [verifier::zk::spartan::log_rows]: loop 0:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 34:4-36:5
+    Visibility: public -/
+@[rust_loop]
+def zk.spartan.log_rows_loop
+  (n_rows : Std.Usize) (log : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun log1 => zk.spartan.log_rows_loop.body n_rows log1)
+    log
+
+/-- [verifier::zk::spartan::log_rows]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 32:0-38:1
+    Visibility: public -/
+@[reducible]
+def zk.spartan.log_rows (n_rows : Std.Usize) : Result Std.Usize := do
+  zk.spartan.log_rows_loop n_rows 1#usize
+
+/-- [verifier::zk::outer::{verifier::zk::outer::KeyShape}::mask_len]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 47:4-49:5
+    Visibility: public -/
+def zk.outer.KeyShape.mask_len
+  (self : zk.outer.KeyShape) : Result Std.Usize := do
+  let i ← zk.outer.KeyShape.n_rows self
+  let i1 ← zk.spartan.log_rows i
+  zk.spartan.mask_len i1
+
+/-- [verifier::zk::outer::{verifier::zk::outer::KeyShape}::keys_at]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 52:4-54:5
+    Visibility: public -/
+def zk.outer.KeyShape.keys_at
+  (self : zk.outer.KeyShape) : Result Std.Usize := do
+  let i ← zk.outer.KeyShape.mask_len self
+  zk.outer.DUMMIES + i
+
+/-- [verifier::zk::outer::{verifier::zk::outer::KeyShape}::entries]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 57:4-59:5
+    Visibility: public -/
+def zk.outer.KeyShape.entries
+  (self : zk.outer.KeyShape) : Result Std.Usize := do
+  let i ← zk.outer.KeyShape.keys_at self
+  let i1 ← i + self.hidden
+  i1 + self.aux
+
+/-- [verifier::zk::record::{verifier::zk::record::Recorder}::n_nodes]:
+    Source: 'crates/verifier/src/zk/record.rs', lines 321:4-323:5
+    Visibility: public -/
+def zk.record.Recorder.n_nodes
+  (self : zk.record.Recorder) : Result Std.Usize := do
+  ok (alloc.vec.Vec.len self.nodes)
+
+/-- [verifier::zk::record::{verifier::zk::record::Recorder}::pull_back]: loop body 0:
+    Source: 'crates/verifier/src/zk/record.rs', lines 296:8-316:9
+    Visibility: public -/
+@[rust_loop_body]
+def zk.record.Recorder.pull_back_loop.body
+  (v : alloc.vec.Vec zk.record.Node) (weights : alloc.vec.Vec field.E)
+  (keys : Array (alloc.vec.Vec field.E) 2#usize) (constant : field.E)
+  (index : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × (Array (alloc.vec.Vec
+    field.E) 2#usize) × field.E × Std.Usize) ((Array (alloc.vec.Vec field.E)
+    2#usize) × field.E))
+  := do
+  if index > 0#usize
+  then
+    let index1 ← index - 1#usize
+    let weight ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice field.E)
+        weights index1
+    let n ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        zk.record.Node) v index1
+    match n with
+    | zk.record.Node.Var var c =>
+      let e ← field.E.Insts.CoreOpsArithMulEE.mul weight c
+      let constant1 ←
+        field.E.Insts.CoreOpsArithAddAssignE.add_assign constant e
+      let (kind, i) ←
+        match var with
+        | zk.record.Var.Hidden i1 => ok (0#usize, i1)
+        | zk.record.Var.Aux j => ok (1#usize, j)
+      let (v1, index_mut_back) ← Array.index_mut_usize keys kind
+      let i1 ← lift (UScalar.cast .Usize i)
+      let (e1, index_mut_back1) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
+          v1 i1
+      let e2 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e1 weight
+      let v2 := index_mut_back1 e2
+      let a := index_mut_back v2
+      ok (cont (weights, a, constant1, index1))
+    | zk.record.Node.Lin c a b =>
+      let e ← field.E.Insts.CoreOpsArithMulEE.mul weight c
+      let constant1 ←
+        field.E.Insts.CoreOpsArithAddAssignE.add_assign constant e
+      let (i, e1) := a
+      let i1 ← lift (UScalar.cast .Usize i)
+      let (e2, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
+          weights i1
+      let e3 ← field.E.Insts.CoreOpsArithMulEE.mul weight e1
+      let e4 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e2 e3
+      match b with
+      | none =>
+        let weights1 := index_mut_back e4
+        ok (cont (weights1, keys, constant1, index1))
+      | some b1 =>
+        let weights1 := index_mut_back e4
+        let (i2, e5) := b1
+        let i3 ← lift (UScalar.cast .Usize i2)
+        let (e6, index_mut_back1) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            field.E) weights1 i3
+        let e7 ← field.E.Insts.CoreOpsArithMulEE.mul weight e5
+        let e8 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e6 e7
+        let weights2 := index_mut_back1 e8
+        ok (cont (weights2, keys, constant1, index1))
+  else ok (done (keys, constant))
+
+/-- [verifier::zk::record::{verifier::zk::record::Recorder}::pull_back]: loop 0:
+    Source: 'crates/verifier/src/zk/record.rs', lines 296:8-316:9
+    Visibility: public -/
+@[rust_loop]
+def zk.record.Recorder.pull_back_loop
+  (v : alloc.vec.Vec zk.record.Node) (weights : alloc.vec.Vec field.E)
+  (keys : Array (alloc.vec.Vec field.E) 2#usize) (constant : field.E)
+  (index : Std.Usize) :
+  Result ((Array (alloc.vec.Vec field.E) 2#usize) × field.E)
+  := do
+  loop
+    (fun (weights1, keys1, constant1, index1) =>
+      zk.record.Recorder.pull_back_loop.body v weights1 keys1 constant1 index1)
+    (weights, keys, constant, index)
+
+/-- [verifier::zk::record::{verifier::zk::record::Recorder}::pull_back]:
+    Source: 'crates/verifier/src/zk/record.rs', lines 291:4-318:5
+    Visibility: public -/
+def zk.record.Recorder.pull_back
+  (self : zk.record.Recorder) (weights : alloc.vec.Vec field.E) :
+  Result ((Array (alloc.vec.Vec field.E) 2#usize) × field.E)
+  := do
+  let left_val := alloc.vec.Vec.len weights
+  let right_val := alloc.vec.Vec.len self.nodes
+  massert (left_val = right_val)
+  let e ← field.E.ZERO
+  let v ←
+    alloc.vec.from_elem_global field.E.Insts.CoreCloneClone e self.hidden
+  let i := alloc.vec.Vec.len self.aux
+  let v1 ← alloc.vec.from_elem_global field.E.Insts.CoreCloneClone e i
+  let index := alloc.vec.Vec.len self.nodes
+  zk.record.Recorder.pull_back_loop self.nodes weights
+    (Array.make 2#usize [ v, v1 ]) e index
+
+/-- [verifier::zk::outer::add_side]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 126:0-134:1 -/
+def zk.outer.add_side
+  (nodes : Slice field.E) (constant : field.E) (side : zk.record.Sym)
+  (weight : field.E) :
+  Result (field.E × (Slice field.E))
+  := do
+  match side with
+  | zk.record.Sym.Const value =>
+    let e ← field.E.Insts.CoreOpsArithMulEE.mul weight value
+    let constant1 ← field.E.Insts.CoreOpsArithAddEE.add constant e
+    ok (constant1, nodes)
+  | zk.record.Sym.Node node =>
+    let i ← lift (UScalar.cast .Usize node)
+    let (e, index_mut_back) ← Slice.index_mut_usize nodes i
+    let e1 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e weight
+    let nodes1 := index_mut_back e1
+    ok (constant, nodes1)
+
+/-- [verifier::zk::outer::row_claim]: loop body 1:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 75:8-78:9
+    Visibility: public -/
+@[rust_loop_body]
+def zk.outer.row_claim_loop0_loop0.body
+  (recorder : zk.record.Recorder) (eq : alloc.vec.Vec field.E)
+  (scales : Array field.E 3#usize) (x : Std.Usize)
+  (nodes : alloc.vec.Vec field.E) (constant : field.E) (side : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × field.E × Std.Usize)
+    ((alloc.vec.Vec field.E) × field.E))
+  := do
+  if side < 3#usize
+  then
+    let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut nodes)
+    let s1 ← zk.record.Recorder.impl.rows recorder
+    let a ← Slice.index_usize s1 x
+    let s2 ← Array.index_usize a side
+    let e ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice field.E) eq x
+    let e1 ← Array.index_usize scales side
+    let e2 ← field.E.Insts.CoreOpsArithMulEE.mul e e1
+    let (constant1, s3) ← zk.outer.add_side s constant s2 e2
+    let side1 ← side + 1#usize
+    let nodes1 := deref_mut_back s3
+    ok (cont (nodes1, constant1, side1))
+  else ok (done (nodes, constant))
+
+/-- [verifier::zk::outer::row_claim]: loop 1:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 75:8-78:9
+    Visibility: public -/
+@[rust_loop]
+def zk.outer.row_claim_loop0_loop0
+  (recorder : zk.record.Recorder) (eq : alloc.vec.Vec field.E)
+  (scales : Array field.E 3#usize) (nodes : alloc.vec.Vec field.E)
+  (constant : field.E) (x : Std.Usize) (side : Std.Usize) :
+  Result ((alloc.vec.Vec field.E) × field.E)
+  := do
+  loop
+    (fun (nodes1, constant1, side1) => zk.outer.row_claim_loop0_loop0.body
+      recorder eq scales x nodes1 constant1 side1)
+    (nodes, constant, side)
+
+/-- [verifier::zk::outer::row_claim]: loop body 0:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 73:4-80:5
+    Visibility: public -/
+@[rust_loop_body]
+def zk.outer.row_claim_loop0.body
+  (recorder : zk.record.Recorder) (eq : alloc.vec.Vec field.E)
+  (scales : Array field.E 3#usize) (nodes : alloc.vec.Vec field.E)
+  (constant : field.E) (x : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × field.E × Std.Usize)
+    ((alloc.vec.Vec field.E) × field.E))
+  := do
+  let s ← zk.record.Recorder.impl.rows recorder
+  let i := Slice.len s
+  if x < i
+  then
+    let i1 := alloc.vec.Vec.len eq
+    if x < i1
+    then
+      let (nodes1, constant1) ←
+        zk.outer.row_claim_loop0_loop0 recorder eq scales nodes constant x
+          0#usize
+      let x1 ← x + 1#usize
+      ok (cont (nodes1, constant1, x1))
+    else ok (done (nodes, constant))
+  else ok (done (nodes, constant))
+
+/-- [verifier::zk::outer::row_claim]: loop 0:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 73:4-80:5
+    Visibility: public -/
+@[rust_loop]
+def zk.outer.row_claim_loop0
+  (recorder : zk.record.Recorder) (eq : alloc.vec.Vec field.E)
+  (scales : Array field.E 3#usize) (nodes : alloc.vec.Vec field.E)
+  (constant : field.E) (x : Std.Usize) :
+  Result ((alloc.vec.Vec field.E) × field.E)
+  := do
+  loop
+    (fun (nodes1, constant1, x1) => zk.outer.row_claim_loop0.body recorder eq
+      scales nodes1 constant1 x1)
+    (nodes, constant, x)
+
+/-- [verifier::zk::outer::row_claim]: loop body 3:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 88:8-91:9
+    Visibility: public -/
+@[rust_loop_body]
+def zk.outer.row_claim_loop1_loop0.body
+  (scales : Array field.E 3#usize) (dummy_row : Std.Usize) (e : field.E)
+  (weights : alloc.vec.Vec field.E) (side : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × Std.Usize) (alloc.vec.Vec
+    field.E))
+  := do
+  if side < 3#usize
+  then
+    let i ← 3#usize * dummy_row
+    let i1 ← i + side
+    let (e1, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
+        weights i1
+    let e2 ← Array.index_usize scales side
+    let e3 ← field.E.Insts.CoreOpsArithMulEE.mul e e2
+    let e4 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e1 e3
+    let side1 ← side + 1#usize
+    let weights1 := index_mut_back e4
+    ok (cont (weights1, side1))
+  else ok (done weights)
+
+/-- [verifier::zk::outer::row_claim]: loop 3:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 88:8-91:9
+    Visibility: public -/
+@[rust_loop]
+def zk.outer.row_claim_loop1_loop0
+  (scales : Array field.E 3#usize) (weights : alloc.vec.Vec field.E)
+  (dummy_row : Std.Usize) (e : field.E) (side : Std.Usize) :
+  Result (alloc.vec.Vec field.E)
+  := do
+  loop
+    (fun (weights1, side1) => zk.outer.row_claim_loop1_loop0.body scales
+      dummy_row e weights1 side1)
+    (weights, side)
+
+/-- [verifier::zk::outer::row_claim]: loop body 2:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 85:4-93:5
+    Visibility: public -/
+@[rust_loop_body]
+def zk.outer.row_claim_loop1.body
+  (shape : zk.outer.KeyShape) (eq : alloc.vec.Vec field.E)
+  (scales : Array field.E 3#usize) (weights : alloc.vec.Vec field.E)
+  (dummy_row : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × Std.Usize) (Std.Usize ×
+    Std.Usize × Std.Usize × (alloc.vec.Vec field.E)))
+  := do
+  let i ← zk.outer.KeyShape.n_rows shape
+  let i1 ← i - shape.rows
+  if dummy_row < i1
+  then
+    let i2 ← shape.rows + dummy_row
+    let e ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice field.E) eq i2
+    let weights1 ←
+      zk.outer.row_claim_loop1_loop0 scales weights dummy_row e 0#usize
+    let dummy_row1 ← dummy_row + 1#usize
+    ok (cont (weights1, dummy_row1))
+  else ok (done (shape.hidden, shape.aux, shape.rows, weights))
+
+/-- [verifier::zk::outer::row_claim]: loop 2:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 85:4-93:5
+    Visibility: public -/
+@[rust_loop]
+def zk.outer.row_claim_loop1
+  (shape : zk.outer.KeyShape) (eq : alloc.vec.Vec field.E)
+  (scales : Array field.E 3#usize) (weights : alloc.vec.Vec field.E)
+  (dummy_row : Std.Usize) :
+  Result (Std.Usize × Std.Usize × Std.Usize × (alloc.vec.Vec field.E))
+  := do
+  loop
+    (fun (weights1, dummy_row1) => zk.outer.row_claim_loop1.body shape eq
+      scales weights1 dummy_row1)
+    (weights, dummy_row)
+
+/-- [verifier::zk::outer::row_claim]: loop body 4:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 97:4-100:5
+    Visibility: public -/
+@[rust_loop_body]
+def zk.outer.row_claim_loop2.body
+  (hidden : alloc.vec.Vec field.E) («at» : Std.Usize) (n : Std.Usize)
+  (weights : alloc.vec.Vec field.E) (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × Std.Usize) (alloc.vec.Vec
+    field.E))
+  := do
+  let i := alloc.vec.Vec.len hidden
+  if j < i
+  then
+    let i1 ← «at» + j
+    if i1 < n
+    then
+      let (e, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
+          weights i1
+      let e1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice field.E)
+          hidden j
+      let e2 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e e1
+      let j1 ← j + 1#usize
+      let weights1 := index_mut_back e2
+      ok (cont (weights1, j1))
+    else ok (done weights)
+  else ok (done weights)
+
+/-- [verifier::zk::outer::row_claim]: loop 4:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 97:4-100:5
+    Visibility: public -/
+@[rust_loop]
+def zk.outer.row_claim_loop2
+  (hidden : alloc.vec.Vec field.E) (weights : alloc.vec.Vec field.E)
+  («at» : Std.Usize) (n : Std.Usize) (j : Std.Usize) :
+  Result (alloc.vec.Vec field.E)
+  := do
+  loop
+    (fun (weights1, j1) => zk.outer.row_claim_loop2.body hidden «at» n
+      weights1 j1)
+    (weights, j)
+
+/-- [verifier::zk::outer::row_claim]: loop body 5:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 102:4-105:5
+    Visibility: public -/
+@[rust_loop_body]
+def zk.outer.row_claim_loop3.body
+  (hidden : alloc.vec.Vec field.E) (aux : alloc.vec.Vec field.E)
+  («at» : Std.Usize) (n : Std.Usize) (weights : alloc.vec.Vec field.E)
+  (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × Std.Usize) (alloc.vec.Vec
+    field.E))
+  := do
+  let i := alloc.vec.Vec.len aux
+  if j < i
+  then
+    let i1 := alloc.vec.Vec.len hidden
+    let i2 ← «at» + i1
+    let i3 ← i2 + j
+    if i3 < n
+    then
+      let i4 := alloc.vec.Vec.len hidden
+      let i5 ← «at» + i4
+      let i6 ← i5 + j
+      let (e, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
+          weights i6
+      let e1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice field.E) aux
+          j
+      let e2 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e e1
+      let j1 ← j + 1#usize
+      let weights1 := index_mut_back e2
+      ok (cont (weights1, j1))
+    else ok (done weights)
+  else ok (done weights)
+
+/-- [verifier::zk::outer::row_claim]: loop 5:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 102:4-105:5
+    Visibility: public -/
+@[rust_loop]
+def zk.outer.row_claim_loop3
+  (hidden : alloc.vec.Vec field.E) (aux : alloc.vec.Vec field.E)
+  (weights : alloc.vec.Vec field.E) («at» : Std.Usize) (n : Std.Usize)
+  (j : Std.Usize) :
+  Result (alloc.vec.Vec field.E)
+  := do
+  loop
+    (fun (weights1, j1) => zk.outer.row_claim_loop3.body hidden aux «at» n
+      weights1 j1)
+    (weights, j)
+
+/-- [verifier::zk::outer::row_claim]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 67:0-107:1
+    Visibility: public -/
+def zk.outer.row_claim
+  (recorder : zk.record.Recorder) (shape : zk.outer.KeyShape)
+  (claim : zk.spartan.RowClaim) :
+  Result ((alloc.vec.Vec field.E) × field.E)
+  := do
+  let s := alloc.vec.Vec.deref claim.point
+  let eq ← multilinear.eq_kernel s
+  let e ← field.E.Insts.CoreOpsArithMulEE.mul claim.gamma claim.gamma
+  let e1 ← field.E.ONE
+  let i ← zk.record.Recorder.n_nodes recorder
+  let e2 ← field.E.ZERO
+  let nodes ← alloc.vec.from_elem_global field.E.Insts.CoreCloneClone e2 i
+  let (nodes1, constant) ←
+    zk.outer.row_claim_loop0 recorder eq
+      (Array.make 3#usize [ e1, claim.gamma, e ]) nodes e2 0#usize
+  let (keys, pulled) ← zk.record.Recorder.pull_back recorder nodes1
+  let hidden ← Array.index_usize keys 0#usize
+  let aux ← Array.index_usize keys 1#usize
+  let i1 ← zk.outer.KeyShape.entries shape
+  let weights ← alloc.vec.from_elem_global field.E.Insts.CoreCloneClone e2 i1
+  let (i2, i3, i4, weights1) ←
+    zk.outer.row_claim_loop1 shape eq
+      (Array.make 3#usize [ e1, claim.gamma, e ]) weights 0#usize
+  let «at» ←
+    zk.outer.KeyShape.keys_at { hidden := i2, aux := i3, rows := i4 }
+  let n := alloc.vec.Vec.len weights1
+  let weights2 ← zk.outer.row_claim_loop2 hidden weights1 «at» n 0#usize
+  let weights3 ←
+    zk.outer.row_claim_loop3 hidden aux weights2 «at» n 0#usize
+  let e3 ← field.E.Insts.CoreOpsArithAddEE.add claim.value constant
+  let e4 ← field.E.Insts.CoreOpsArithAddEE.add e3 pulled
+  ok (weights3, e4)
+
+/-- [verifier::zk::spartan::rounds]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 113:0-122:1 -/
+def zk.spartan.rounds
+  (tr : transcript.Transcript) (tau : Slice field.E) (i : Std.Usize)
+  (claim : field.E) (r : alloc.vec.Vec field.E) :
+  Result ((core.result.Result field.E VerifierError) × transcript.Transcript
+    × (alloc.vec.Vec field.E))
+  := do
+  let i1 := Slice.len tau
+  if i = i1
+  then ok (core.result.Result.Ok claim, tr, r)
+  else
+    let (r1, tr1) ← transcript.Transcript.next_scalar tr
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r2, tr2) ← transcript.Transcript.next_scalar tr1
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let e ← field.E.Insts.CoreOpsArithAddEE.add val val1
+        let e1 ← Slice.index_usize tau i
+        let e2 ← field.E.Insts.CoreOpsArithMulEE.mul e e1
+        let c0 ← field.E.Insts.CoreOpsArithAddEE.add claim e2
+        let (ri, tr3) ← transcript.Transcript.sample tr2
+        let r3 ← alloc.vec.Vec.push r ri
+        let i2 ← i + 1#usize
+        let e3 ← field.E.Insts.CoreOpsArithMulEE.mul ri val1
+        let e4 ← field.E.Insts.CoreOpsArithAddEE.add val e3
+        let e5 ← field.E.Insts.CoreOpsArithMulEE.mul ri e4
+        let e6 ← field.E.Insts.CoreOpsArithAddEE.add c0 e5
+        zk.spartan.rounds tr3 tau i2 e6 r3
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            field.E (core.convert.FromSame VerifierError) residual
+        ok (r3, tr2, r)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          field.E (core.convert.FromSame VerifierError) residual
+      ok (r2, tr1, r)
+partial_fixpoint
+
+/-- [verifier::zk::spartan::eq_row]: loop body 0:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 70:4-73:5 -/
+@[rust_loop_body]
+def zk.spartan.eq_row_loop.body
+  (acc : field.E) (r : Slice field.E) (row : Std.Usize) (acc1 : field.E)
+  (k : Std.Usize) :
+  Result (ControlFlow (field.E × Std.Usize) field.E)
+  := do
+  let i := Slice.len r
+  if k < i
+  then
+    let i1 ← row >>> k
+    let i2 ← lift (i1 &&& 1#usize)
+    let e ←
+      if i2 = 1#usize
+      then Slice.index_usize r k
+      else
+        do
+        let e1 ← Slice.index_usize r k
+        field.E.Insts.CoreOpsArithAddEE.add acc e1
+    let acc2 ← field.E.Insts.CoreOpsArithMulEE.mul acc1 e
+    let k1 ← k + 1#usize
+    ok (cont (acc2, k1))
+  else ok (done acc1)
+
+/-- [verifier::zk::spartan::eq_row]: loop 0:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 70:4-73:5 -/
+@[rust_loop]
+def zk.spartan.eq_row_loop
+  (acc : field.E) (r : Slice field.E) (row : Std.Usize) (acc1 : field.E)
+  (k : Std.Usize) :
+  Result field.E
+  := do
+  loop
+    (fun (acc2, k1) => zk.spartan.eq_row_loop.body acc r row acc2 k1)
+    (acc1, k)
+
+/-- [verifier::zk::spartan::eq_row]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 67:0-75:1 -/
+def zk.spartan.eq_row
+  (r : Slice field.E) (row : Std.Usize) : Result field.E := do
+  let acc ← field.E.ONE
+  zk.spartan.eq_row_loop acc r row acc 0#usize
+
+/-- [verifier::zk::spartan::challenges_hide]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 61:0-64:1
+    Visibility: public -/
+def zk.spartan.challenges_hide
+  (r : Slice field.E) (n_rows : Std.Usize) : Result Bool := do
+  let i ← n_rows - 2#usize
+  let e1 ← zk.spartan.eq_row r i
+  let i1 ← n_rows - 1#usize
+  let e2 ← zk.spartan.eq_row r i1
+  let e ← field.E.ZERO
+  let b ←
+    core.cmp.PartialEq.ne.trait_default field.E.Insts.CoreCmpPartialEqE e1 e
+  if b
+  then
+    let b1 ←
+      core.cmp.PartialEq.ne.trait_default field.E.Insts.CoreCmpPartialEqE e2 e
+    if b1
+    then
+      core.cmp.PartialEq.ne.trait_default field.E.Insts.CoreCmpPartialEqE e1 e2
+    else ok false
+  else ok false
+
+/-- [verifier::zk::spartan::mask_weight]: loop body 0:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 50:4-54:5
+    Visibility: public -/
+@[rust_loop_body]
+def zk.spartan.mask_weight_loop.body
+  (r : Slice field.E) (weight : alloc.vec.Vec field.E) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × Std.Usize) (alloc.vec.Vec
+    field.E))
+  := do
+  let i1 := Slice.len r
+  if i < i1
+  then
+    let e ← Slice.index_usize r i
+    let weight1 ← alloc.vec.Vec.push weight e
+    let e1 ← field.E.square e
+    let weight2 ← alloc.vec.Vec.push weight1 e1
+    let i2 ← i + 1#usize
+    ok (cont (weight2, i2))
+  else ok (done weight)
+
+/-- [verifier::zk::spartan::mask_weight]: loop 0:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 50:4-54:5
+    Visibility: public -/
+@[rust_loop]
+def zk.spartan.mask_weight_loop
+  (r : Slice field.E) (weight : alloc.vec.Vec field.E) (i : Std.Usize) :
+  Result (alloc.vec.Vec field.E)
+  := do
+  loop
+    (fun (weight1, i1) => zk.spartan.mask_weight_loop.body r weight1 i1)
+    (weight, i)
+
+/-- [verifier::zk::spartan::mask_weight]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 46:0-56:1
+    Visibility: public -/
+def zk.spartan.mask_weight
+  (r : Slice field.E) : Result (alloc.vec.Vec field.E) := do
+  let i := Slice.len r
+  let i1 ← zk.spartan.mask_len i
+  let weight := alloc.vec.Vec.with_capacity field.E i1
+  let e ← field.E.ONE
+  let weight1 ← alloc.vec.Vec.push weight e
+  zk.spartan.mask_weight_loop r weight1 0#usize
+
+/-- [verifier::zk::spartan::verify]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 80:0-108:1
+    Visibility: public -/
+def zk.spartan.verify
+  (tr : transcript.Transcript) (n_rows : Std.Usize) :
+  Result ((core.result.Result (zk.spartan.RowClaim × zk.spartan.MaskClaim)
+    VerifierError) × transcript.Transcript)
+  := do
+  let l ← zk.spartan.log_rows n_rows
+  let i ← lift (UScalar.cast .U64 l)
+  let i1 ← transcript.grinding_bits i
+  let (r, tr1) ← transcript.Transcript.grind_check tr i1
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let (tau, tr2) ← transcript.Transcript.samples tr1 l
+    let (r1, tr3) ← transcript.Transcript.next_scalar tr2
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (alpha, tr4) ← transcript.Transcript.sample tr3
+      let e ← field.E.ZERO
+      let b ←
+        core.cmp.PartialEq.ne.trait_default field.E.Insts.CoreCmpPartialEqE
+          alpha e
+      let r2 ← require b VerifierError.ZkHiding
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let r3 := alloc.vec.Vec.with_capacity field.E l
+        let s := alloc.vec.Vec.deref tau
+        let e1 ← field.E.Insts.CoreOpsArithMulEE.mul alpha val
+        let (r4, tr5, r5) ← zk.spartan.rounds tr4 s 0#usize e1 r3
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r4
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          let s1 := alloc.vec.Vec.deref r5
+          let b1 ← zk.spartan.challenges_hide s1 n_rows
+          let r6 ← require b1 VerifierError.ZkHiding
+          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r6
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let (r7, tr6) ← transcript.Transcript.next_scalar tr5
+            let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r7
+            match cf5 with
+            | core.ops.control_flow.ControlFlow.Continue val2 =>
+              let (r8, tr7) ← transcript.Transcript.next_scalar tr6
+              let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r8
+              match cf6 with
+              | core.ops.control_flow.ControlFlow.Continue val3 =>
+                let (r9, tr8) ← transcript.Transcript.next_scalar tr7
+                let cf7 ← core.result.Result.Insts.CoreOpsTry.branch r9
+                match cf7 with
+                | core.ops.control_flow.ControlFlow.Continue val4 =>
+                  let e2 ← field.E.Insts.CoreOpsArithMulEE.mul val2 val3
+                  let e3 ← field.E.Insts.CoreOpsArithAddEE.add val1 e2
+                  let e4 ← field.E.Insts.CoreOpsArithAddEE.add e3 val4
+                  let e5 ← field.E.inv alpha
+                  let mask ← field.E.Insts.CoreOpsArithMulEE.mul e4 e5
+                  let (gamma, tr9) ← transcript.Transcript.sample tr8
+                  let v ←
+                    alloc.vec.CloneVec.clone field.E.Insts.CoreCloneClone r5
+                  let e6 ← field.E.Insts.CoreOpsArithMulEE.mul gamma val4
+                  let e7 ← field.E.Insts.CoreOpsArithAddEE.add val3 e6
+                  let e8 ← field.E.Insts.CoreOpsArithMulEE.mul gamma e7
+                  let e9 ← field.E.Insts.CoreOpsArithAddEE.add val2 e8
+                  let s2 := alloc.vec.Vec.deref r5
+                  let v1 ← zk.spartan.mask_weight s2
+                  ok (core.result.Result.Ok
+                    ({ point := v, gamma, value := e9 },
+                    { weight := v1, value := mask }), tr9)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r10 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      (zk.spartan.RowClaim × zk.spartan.MaskClaim)
+                      (core.convert.FromSame VerifierError) residual
+                  ok (r10, tr8)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r9 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    (zk.spartan.RowClaim × zk.spartan.MaskClaim)
+                    (core.convert.FromSame VerifierError) residual
+                ok (r9, tr7)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r8 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  (zk.spartan.RowClaim × zk.spartan.MaskClaim)
+                  (core.convert.FromSame VerifierError) residual
+              ok (r8, tr6)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r7 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (zk.spartan.RowClaim × zk.spartan.MaskClaim)
+                (core.convert.FromSame VerifierError) residual
+            ok (r7, tr5)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r6 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (zk.spartan.RowClaim × zk.spartan.MaskClaim)
+              (core.convert.FromSame VerifierError) residual
+          ok (r6, tr5)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (zk.spartan.RowClaim × zk.spartan.MaskClaim)
+            (core.convert.FromSame VerifierError) residual
+        ok (r3, tr4)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (zk.spartan.RowClaim × zk.spartan.MaskClaim) (core.convert.FromSame
+          VerifierError) residual
+      ok (r2, tr3)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (zk.spartan.RowClaim × zk.spartan.MaskClaim) (core.convert.FromSame
+        VerifierError) residual
+    ok (r1, tr1)
+
+/-- [verifier::zk::record::{verifier::zk::record::Recorder}::set_aux_sent]:
+    Source: 'crates/verifier/src/zk/record.rs', lines 281:4-287:5
+    Visibility: public -/
+def zk.record.Recorder.set_aux_sent
+  (self : zk.record.Recorder) (j : Std.Usize) (sent : field.E) :
+  Result zk.record.Recorder
+  := do
+  let (i, _) ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+      zk.record.Aux)) self.aux j
+  let index ← lift (UScalar.cast .Usize i)
+  let (n, index_mut_back) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+      zk.record.Node) self.nodes index
+  match n with
+  | zk.record.Node.Var v _ =>
+    let v1 := index_mut_back (zk.record.Node.Var v sent)
+    ok { self with nodes := v1 }
+  | zk.record.Node.Lin _ _ _ => fail panic
+
+/-- [verifier::zk::outer::read_aux]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 137:0-144:1 -/
+def zk.outer.read_aux
+  (tr : transcript.Transcript) (recorder : zk.record.Recorder) (j : Std.Usize)
+  (aux : Std.Usize) :
+  Result ((core.result.Result Unit VerifierError) × transcript.Transcript ×
+    zk.record.Recorder)
+  := do
+  if j = aux
+  then ok (core.result.Result.Ok (), tr, recorder)
+  else
+    let (r, tr1) ← transcript.Transcript.next_scalar tr
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let recorder1 ← zk.record.Recorder.set_aux_sent recorder j val
+      let i ← j + 1#usize
+      zk.outer.read_aux tr1 recorder1 i aux
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame VerifierError) residual
+      ok (r1, tr1, recorder)
+partial_fixpoint
+
+/-- [verifier::zk::outer::verify]: loop body 0:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 118:4-121:5
+    Visibility: public -/
+@[rust_loop_body]
+def zk.outer.verify_loop.body
+  (i : Std.Usize) (i1 : Std.Usize) (i2 : Std.Usize)
+  (mask : zk.spartan.MaskClaim) (mask_weights : alloc.vec.Vec field.E)
+  (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec field.E) × Std.Usize) (field.E ×
+    (alloc.vec.Vec field.E)))
+  := do
+  let i3 := alloc.vec.Vec.len mask.weight
+  if j < i3
+  then
+    let e ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice field.E)
+        mask.weight j
+    let i4 ← zk.outer.KeyShape.mask_at { hidden := i, aux := i1, rows := i2 }
+    let i5 ← i4 + j
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
+        mask_weights i5
+    let j1 ← j + 1#usize
+    let mask_weights1 := index_mut_back e
+    ok (cont (mask_weights1, j1))
+  else ok (done (mask.value, mask_weights))
+
+/-- [verifier::zk::outer::verify]: loop 0:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 118:4-121:5
+    Visibility: public -/
+@[rust_loop]
+def zk.outer.verify_loop
+  (i : Std.Usize) (i1 : Std.Usize) (i2 : Std.Usize)
+  (mask : zk.spartan.MaskClaim) (mask_weights : alloc.vec.Vec field.E)
+  (j : Std.Usize) :
+  Result (field.E × (alloc.vec.Vec field.E))
+  := do
+  loop
+    (fun (mask_weights1, j1) => zk.outer.verify_loop.body i i1 i2 mask
+      mask_weights1 j1)
+    (mask_weights, j)
+
+/-- [verifier::zk::outer::verify]:
+    Source: 'crates/verifier/src/zk/outer.rs', lines 112:0-123:1
+    Visibility: public -/
+def zk.outer.verify
+  (tr : transcript.Transcript) (recorder : zk.record.Recorder)
+  (shape : zk.outer.KeyShape) :
+  Result ((core.result.Result (Array ((alloc.vec.Vec field.E) × field.E)
+    2#usize) VerifierError) × transcript.Transcript × zk.record.Recorder)
+  := do
+  let ks ← zk.outer.KeyShape.of recorder
+  let b ← zk.outer.KeyShape.Insts.CoreCmpPartialEqKeyShape.eq ks shape
+  let r ← require b VerifierError.ZkShape
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let (r1, tr1, recorder1) ←
+      zk.outer.read_aux tr recorder 0#usize shape.aux
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let i ← zk.outer.KeyShape.n_rows shape
+      let (r2, tr2) ← zk.spartan.verify tr1 i
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let (rows, mask) := val
+        let i1 ← zk.outer.KeyShape.entries shape
+        let e ← field.E.ZERO
+        let mask_weights ←
+          alloc.vec.from_elem_global field.E.Insts.CoreCloneClone e i1
+        let (e1, mask_weights1) ←
+          zk.outer.verify_loop shape.hidden shape.aux shape.rows mask
+            mask_weights 0#usize
+        let p ← zk.outer.row_claim recorder1 shape rows
+        ok (core.result.Result.Ok
+          (Array.make 2#usize [ p, (mask_weights1, e1) ]), tr2, recorder1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (Array ((alloc.vec.Vec field.E) × field.E) 2#usize)
+            (core.convert.FromSame VerifierError) residual
+        ok (r3, tr2, recorder1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (Array ((alloc.vec.Vec field.E) × field.E) 2#usize)
+          (core.convert.FromSame VerifierError) residual
+      ok (r2, tr1, recorder1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (Array ((alloc.vec.Vec field.E) × field.E) 2#usize)
+        (core.convert.FromSame VerifierError) residual
+    ok (r1, tr, recorder)
+
 /-- [verifier::zk::record::{impl core::clone::Clone for verifier::zk::record::Sym}::clone]:
     Source: 'crates/verifier/src/zk/record.rs', lines 24:9-24:14
     Visibility: public -/
@@ -465,29 +1482,6 @@ def zk.record.Recorder.require_nonzero
         zk.record.Sym 3#usize)
     ok (core.result.Result.Ok (), { self1 with rows := v })
 
-/-- [verifier::zk::record::{verifier::zk::record::Recorder}::hidden]:
-    Source: 'crates/verifier/src/zk/record.rs', lines 250:4-252:5
-    Visibility: public -/
-def zk.record.Recorder.impl.hidden
-  (self : zk.record.Recorder) : Result Std.Usize := do
-  ok self.hidden
-
-/-- [verifier::zk::record::{verifier::zk::record::Recorder}::n_aux]:
-    Source: 'crates/verifier/src/zk/record.rs', lines 255:4-257:5
-    Visibility: public -/
-def zk.record.Recorder.n_aux
-  (self : zk.record.Recorder) : Result Std.Usize := do
-  ok (alloc.vec.Vec.len self.aux)
-
-/-- [verifier::zk::record::{verifier::zk::record::Recorder}::rows]:
-    Source: 'crates/verifier/src/zk/record.rs', lines 260:4-262:5
-    Visibility: public -/
-def zk.record.Recorder.impl.rows
-  (self : zk.record.Recorder) :
-  Result (Slice (Array zk.record.Sym 3#usize))
-  := do
-  ok (alloc.vec.Vec.deref self.rows)
-
 /-- [verifier::zk::record::{verifier::zk::record::Recorder}::aux_values]: loop body 0:
     Source: 'crates/verifier/src/zk/record.rs', lines 268:8-271:9
     Visibility: public -/
@@ -542,134 +1536,6 @@ def zk.record.Recorder.evaluate
   (self : zk.record.Recorder) (sym : zk.record.Sym) : Result field.E := do
   zk.record.Recorder.value self sym
 
-/-- [verifier::zk::record::{verifier::zk::record::Recorder}::set_aux_sent]:
-    Source: 'crates/verifier/src/zk/record.rs', lines 281:4-287:5
-    Visibility: public -/
-def zk.record.Recorder.set_aux_sent
-  (self : zk.record.Recorder) (j : Std.Usize) (sent : field.E) :
-  Result zk.record.Recorder
-  := do
-  let (i, _) ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
-      zk.record.Aux)) self.aux j
-  let index ← lift (UScalar.cast .Usize i)
-  let (n, index_mut_back) ←
-    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-      zk.record.Node) self.nodes index
-  match n with
-  | zk.record.Node.Var v _ =>
-    let v1 := index_mut_back (zk.record.Node.Var v sent)
-    ok { self with nodes := v1 }
-  | zk.record.Node.Lin _ _ _ => fail panic
-
-/-- [verifier::zk::record::{verifier::zk::record::Recorder}::pull_back]: loop body 0:
-    Source: 'crates/verifier/src/zk/record.rs', lines 296:8-316:9
-    Visibility: public -/
-@[rust_loop_body]
-def zk.record.Recorder.pull_back_loop.body
-  (v : alloc.vec.Vec zk.record.Node) (weights : alloc.vec.Vec field.E)
-  (keys : Array (alloc.vec.Vec field.E) 2#usize) (constant : field.E)
-  (index : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec field.E) × (Array (alloc.vec.Vec
-    field.E) 2#usize) × field.E × Std.Usize) ((Array (alloc.vec.Vec field.E)
-    2#usize) × field.E))
-  := do
-  if index > 0#usize
-  then
-    let index1 ← index - 1#usize
-    let weight ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice field.E)
-        weights index1
-    let n ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        zk.record.Node) v index1
-    match n with
-    | zk.record.Node.Var var c =>
-      let e ← field.E.Insts.CoreOpsArithMulEE.mul weight c
-      let constant1 ←
-        field.E.Insts.CoreOpsArithAddAssignE.add_assign constant e
-      let (kind, i) ←
-        match var with
-        | zk.record.Var.Hidden i1 => ok (0#usize, i1)
-        | zk.record.Var.Aux j => ok (1#usize, j)
-      let (v1, index_mut_back) ← Array.index_mut_usize keys kind
-      let i1 ← lift (UScalar.cast .Usize i)
-      let (e1, index_mut_back1) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
-          v1 i1
-      let e2 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e1 weight
-      let v2 := index_mut_back1 e2
-      let a := index_mut_back v2
-      ok (cont (weights, a, constant1, index1))
-    | zk.record.Node.Lin c a b =>
-      let e ← field.E.Insts.CoreOpsArithMulEE.mul weight c
-      let constant1 ←
-        field.E.Insts.CoreOpsArithAddAssignE.add_assign constant e
-      let (i, e1) := a
-      let i1 ← lift (UScalar.cast .Usize i)
-      let (e2, index_mut_back) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice field.E)
-          weights i1
-      let e3 ← field.E.Insts.CoreOpsArithMulEE.mul weight e1
-      let e4 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e2 e3
-      match b with
-      | none =>
-        let weights1 := index_mut_back e4
-        ok (cont (weights1, keys, constant1, index1))
-      | some b1 =>
-        let weights1 := index_mut_back e4
-        let (i2, e5) := b1
-        let i3 ← lift (UScalar.cast .Usize i2)
-        let (e6, index_mut_back1) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            field.E) weights1 i3
-        let e7 ← field.E.Insts.CoreOpsArithMulEE.mul weight e5
-        let e8 ← field.E.Insts.CoreOpsArithAddAssignE.add_assign e6 e7
-        let weights2 := index_mut_back1 e8
-        ok (cont (weights2, keys, constant1, index1))
-  else ok (done (keys, constant))
-
-/-- [verifier::zk::record::{verifier::zk::record::Recorder}::pull_back]: loop 0:
-    Source: 'crates/verifier/src/zk/record.rs', lines 296:8-316:9
-    Visibility: public -/
-@[rust_loop]
-def zk.record.Recorder.pull_back_loop
-  (v : alloc.vec.Vec zk.record.Node) (weights : alloc.vec.Vec field.E)
-  (keys : Array (alloc.vec.Vec field.E) 2#usize) (constant : field.E)
-  (index : Std.Usize) :
-  Result ((Array (alloc.vec.Vec field.E) 2#usize) × field.E)
-  := do
-  loop
-    (fun (weights1, keys1, constant1, index1) =>
-      zk.record.Recorder.pull_back_loop.body v weights1 keys1 constant1 index1)
-    (weights, keys, constant, index)
-
-/-- [verifier::zk::record::{verifier::zk::record::Recorder}::pull_back]:
-    Source: 'crates/verifier/src/zk/record.rs', lines 291:4-318:5
-    Visibility: public -/
-def zk.record.Recorder.pull_back
-  (self : zk.record.Recorder) (weights : alloc.vec.Vec field.E) :
-  Result ((Array (alloc.vec.Vec field.E) 2#usize) × field.E)
-  := do
-  let left_val := alloc.vec.Vec.len weights
-  let right_val := alloc.vec.Vec.len self.nodes
-  massert (left_val = right_val)
-  let e ← field.E.ZERO
-  let v ←
-    alloc.vec.from_elem_global field.E.Insts.CoreCloneClone e self.hidden
-  let i := alloc.vec.Vec.len self.aux
-  let v1 ← alloc.vec.from_elem_global field.E.Insts.CoreCloneClone e i
-  let index := alloc.vec.Vec.len self.nodes
-  zk.record.Recorder.pull_back_loop self.nodes weights
-    (Array.make 2#usize [ v, v1 ]) e index
-
-/-- [verifier::zk::record::{verifier::zk::record::Recorder}::n_nodes]:
-    Source: 'crates/verifier/src/zk/record.rs', lines 321:4-323:5
-    Visibility: public -/
-def zk.record.Recorder.n_nodes
-  (self : zk.record.Recorder) : Result Std.Usize := do
-  ok (alloc.vec.Vec.len self.nodes)
-
 /-- [verifier::zk::record::{impl core::convert::From<verifier::field::E> for verifier::zk::record::Sym}::from]:
     Source: 'crates/verifier/src/zk/record.rs', lines 340:4-342:5
     Visibility: public -/
@@ -683,6 +1549,140 @@ def zk.record.Sym.Insts.CoreConvertFromE.from
 def zk.record.Sym.Insts.CoreConvertFromE : core.convert.From zk.record.Sym
   field.E := {
   «from» := zk.record.Sym.Insts.CoreConvertFromE.from
+}
+
+/-- [verifier::zk::spartan::{impl core::clone::Clone for verifier::zk::spartan::RowClaim}::clone]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 17:9-17:14
+    Visibility: public -/
+def zk.spartan.RowClaim.Insts.CoreCloneClone.clone
+  (self : zk.spartan.RowClaim) : Result zk.spartan.RowClaim := do
+  let v ← alloc.vec.CloneVec.clone field.E.Insts.CoreCloneClone self.point
+  let e ← field.E.Insts.CoreCloneClone.clone self.gamma
+  let e1 ← field.E.Insts.CoreCloneClone.clone self.value
+  ok { point := v, gamma := e, value := e1 }
+
+/-- Trait implementation: [verifier::zk::spartan::{impl core::clone::Clone for verifier::zk::spartan::RowClaim}]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 17:9-17:14 -/
+@[reducible]
+def zk.spartan.RowClaim.Insts.CoreCloneClone : core.clone.Clone
+  zk.spartan.RowClaim := {
+  clone := zk.spartan.RowClaim.Insts.CoreCloneClone.clone
+}
+
+/-- [verifier::zk::spartan::{impl core::cmp::PartialEq<verifier::zk::spartan::RowClaim> for verifier::zk::spartan::RowClaim}::eq]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 17:23-17:32
+    Visibility: public -/
+def zk.spartan.RowClaim.Insts.CoreCmpPartialEqRowClaim.eq
+  (self : zk.spartan.RowClaim) (other : zk.spartan.RowClaim) :
+  Result Bool
+  := do
+  let b ←
+    alloc.vec.partial_eq.PartialEqVec.eq field.E.Insts.CoreCmpPartialEqE
+      self.point other.point
+  if b
+  then
+    let b1 ← field.E.Insts.CoreCmpPartialEqE.eq self.gamma other.gamma
+    if b1
+    then field.E.Insts.CoreCmpPartialEqE.eq self.value other.value
+    else ok false
+  else ok false
+
+/-- Trait implementation: [verifier::zk::spartan::{impl core::cmp::PartialEq<verifier::zk::spartan::RowClaim> for verifier::zk::spartan::RowClaim}]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 17:23-17:32 -/
+@[reducible]
+impl_def zk.spartan.RowClaim.Insts.CoreCmpPartialEqRowClaim :
+  core.cmp.PartialEq zk.spartan.RowClaim zk.spartan.RowClaim := {
+  eq := zk.spartan.RowClaim.Insts.CoreCmpPartialEqRowClaim.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    zk.spartan.RowClaim.Insts.CoreCmpPartialEqRowClaim
+}
+
+/-- Trait implementation: [verifier::zk::spartan::{impl core::marker::StructuralPartialEq for verifier::zk::spartan::RowClaim}]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 17:23-17:32 -/
+@[reducible]
+def zk.spartan.RowClaim.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq zk.spartan.RowClaim := {
+}
+
+/-- [verifier::zk::spartan::{impl core::cmp::Eq for verifier::zk::spartan::RowClaim}::assert_fields_are_eq]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 17:34-17:36
+    Visibility: public -/
+def zk.spartan.RowClaim.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : zk.spartan.RowClaim) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [verifier::zk::spartan::{impl core::cmp::Eq for verifier::zk::spartan::RowClaim}]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 17:34-17:36 -/
+@[reducible]
+def zk.spartan.RowClaim.Insts.CoreCmpEq : core.cmp.Eq zk.spartan.RowClaim := {
+  partialEqInst := zk.spartan.RowClaim.Insts.CoreCmpPartialEqRowClaim
+  assert_fields_are_eq :=
+    zk.spartan.RowClaim.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [verifier::zk::spartan::{impl core::clone::Clone for verifier::zk::spartan::MaskClaim}::clone]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 25:9-25:14
+    Visibility: public -/
+def zk.spartan.MaskClaim.Insts.CoreCloneClone.clone
+  (self : zk.spartan.MaskClaim) : Result zk.spartan.MaskClaim := do
+  let v ← alloc.vec.CloneVec.clone field.E.Insts.CoreCloneClone self.weight
+  let e ← field.E.Insts.CoreCloneClone.clone self.value
+  ok { weight := v, value := e }
+
+/-- Trait implementation: [verifier::zk::spartan::{impl core::clone::Clone for verifier::zk::spartan::MaskClaim}]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 25:9-25:14 -/
+@[reducible]
+def zk.spartan.MaskClaim.Insts.CoreCloneClone : core.clone.Clone
+  zk.spartan.MaskClaim := {
+  clone := zk.spartan.MaskClaim.Insts.CoreCloneClone.clone
+}
+
+/-- [verifier::zk::spartan::{impl core::cmp::PartialEq<verifier::zk::spartan::MaskClaim> for verifier::zk::spartan::MaskClaim}::eq]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 25:23-25:32
+    Visibility: public -/
+def zk.spartan.MaskClaim.Insts.CoreCmpPartialEqMaskClaim.eq
+  (self : zk.spartan.MaskClaim) (other : zk.spartan.MaskClaim) :
+  Result Bool
+  := do
+  let b ←
+    alloc.vec.partial_eq.PartialEqVec.eq field.E.Insts.CoreCmpPartialEqE
+      self.weight other.weight
+  if b
+  then field.E.Insts.CoreCmpPartialEqE.eq self.value other.value
+  else ok false
+
+/-- Trait implementation: [verifier::zk::spartan::{impl core::cmp::PartialEq<verifier::zk::spartan::MaskClaim> for verifier::zk::spartan::MaskClaim}]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 25:23-25:32 -/
+@[reducible]
+impl_def zk.spartan.MaskClaim.Insts.CoreCmpPartialEqMaskClaim :
+  core.cmp.PartialEq zk.spartan.MaskClaim zk.spartan.MaskClaim := {
+  eq := zk.spartan.MaskClaim.Insts.CoreCmpPartialEqMaskClaim.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    zk.spartan.MaskClaim.Insts.CoreCmpPartialEqMaskClaim
+}
+
+/-- Trait implementation: [verifier::zk::spartan::{impl core::marker::StructuralPartialEq for verifier::zk::spartan::MaskClaim}]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 25:23-25:32 -/
+@[reducible]
+def zk.spartan.MaskClaim.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq zk.spartan.MaskClaim := {
+}
+
+/-- [verifier::zk::spartan::{impl core::cmp::Eq for verifier::zk::spartan::MaskClaim}::assert_fields_are_eq]:
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 25:34-25:36
+    Visibility: public -/
+def zk.spartan.MaskClaim.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : zk.spartan.MaskClaim) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [verifier::zk::spartan::{impl core::cmp::Eq for verifier::zk::spartan::MaskClaim}]
+    Source: 'crates/verifier/src/zk/spartan.rs', lines 25:34-25:36 -/
+@[reducible]
+def zk.spartan.MaskClaim.Insts.CoreCmpEq : core.cmp.Eq zk.spartan.MaskClaim
+  := {
+  partialEqInst := zk.spartan.MaskClaim.Insts.CoreCmpPartialEqMaskClaim
+  assert_fields_are_eq :=
+    zk.spartan.MaskClaim.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
 end verifier
