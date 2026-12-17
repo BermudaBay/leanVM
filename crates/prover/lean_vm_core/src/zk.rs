@@ -100,8 +100,9 @@ fn fold_low(table: &mut Vec<F192>, r: F192) {
 }
 
 /// The outer Spartan's prover (`verifier::zk::spartan`): the rows' sides, which satisfy `a b = c` row by row, and the
-/// mask. Returns `alpha`, the sumcheck's point and `gamma`.
-fn prove_spartan(ps: &mut ProverState, sides: [Vec<F192>; 3], mask: &[F192]) -> (E, Vec<E>, E) {
+/// mask. Returns the sumcheck's point and `gamma`, or `None` when `alpha = 0` (Lemma S), before the rounds would send the
+/// rows' shares unmasked.
+fn prove_spartan(ps: &mut ProverState, sides: [Vec<F192>; 3], mask: &[F192]) -> Option<(Vec<E>, E)> {
     let l = log_rows(sides[0].len());
     assert_eq!(mask.len(), 1 + 2 * l, "a mask of the system's size");
     let [mut az, mut bz, mut cz] = sides.map(|mut side| {
@@ -115,6 +116,9 @@ fn prove_spartan(ps: &mut ProverState, sides: [Vec<F192>; 3], mask: &[F192]) -> 
     let mut suffix = (tau.iter().zip(g)).fold(F192::ZERO, |acc, (&t, &[g0, g1])| acc + t * (g0 + g1));
     ps.add_scalar(g_c + suffix);
     let alpha = ps.sample();
+    if alpha == F192::ZERO {
+        return None;
+    }
     // g_c + sum_(j < i) (g_j0 + g_j1 r_j) r_j: the mask's share of the variables bound.
     let mut prefix = g_c;
     let mut r = Vec::with_capacity(l);
@@ -146,7 +150,7 @@ fn prove_spartan(ps: &mut ProverState, sides: [Vec<F192>; 3], mask: &[F192]) -> 
         r.push(to_scalar(&ri));
     }
     ps.add_scalars(&[az[0], bz[0], cz[0]]);
-    (to_scalar(&alpha), r, to_scalar(&ps.sample()))
+    Some((r, to_scalar(&ps.sample())))
 }
 
 /// Prove `program` on `public_input` and `witness` in zk mode at the rate `2^-log_inv_rate`, drawing every random
@@ -311,8 +315,10 @@ fn attempt(
         }
     }
     let mask: Vec<F192> = vector.mask.iter().map(|&m| from_scalar(m)).collect();
-    let (alpha, r, gamma) = prove_spartan(&mut ps, sides, &mask);
-    if !challenges_hide(alpha, &r, shape.n_rows()) {
+    let Some((r, gamma)) = prove_spartan(&mut ps, sides, &mask) else {
+        return Err(None);
+    };
+    if !challenges_hide(&r, shape.n_rows()) {
         return Err(None);
     }
     let (row_entries, _) = row_claim(

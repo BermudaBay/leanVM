@@ -50,16 +50,17 @@ pub fn mask_weight(r: &[E]) -> Vec<E> {
     weight
 }
 
-/// Lemma S's check (`doc/zk-mode-192.md` section 4): `alpha != 0`, and the dummy rows, the last two of `n_rows`, have
-/// nonzero and distinct weights `eq(r, row)`. The verifier rejects a proof that fails it; the prover proves again.
-pub fn challenges_hide(alpha: E, r: &[E], n_rows: usize) -> bool {
+/// Lemma S's check on the rounds' point (`doc/zk-mode-192.md` section 4): the dummy rows, the last two of `n_rows`, have
+/// nonzero and distinct weights `eq(r, row)`. Its other half, `alpha != 0`, is checked as `alpha` is drawn. The verifier
+/// rejects a proof that fails it; the prover proves again.
+pub fn challenges_hide(r: &[E], n_rows: usize) -> bool {
     let eq_row = |row: usize| {
         (r.iter().enumerate()).fold(E::ONE, |acc, (k, &rk)| {
             acc * if (row >> k) & 1 == 1 { rk } else { E::ONE + rk }
         })
     };
     let (e1, e2) = (eq_row(n_rows - 2), eq_row(n_rows - 1));
-    alpha != E::ZERO && e1 != E::ZERO && e2 != E::ZERO && e1 != e2
+    e1 != E::ZERO && e2 != E::ZERO && e1 != e2
 }
 
 /// Read the outer proof of a system of `n_rows` rows: the grind and `tau`, the mask's sum, `alpha`, the rounds, the
@@ -72,6 +73,8 @@ pub fn verify(transcript: &mut Transcript, n_rows: usize) -> Result<(RowClaim, M
     let tau = transcript.samples(l);
     let mask_sum = transcript.next_scalar()?;
     let alpha = transcript.sample();
+    // Lemma S's `alpha != 0`, before the rounds: with `alpha = 0` they would send the rows' shares unmasked.
+    require(alpha != E::ZERO, VerifierError::ZkHiding)?;
     // The system's sum is zero, so the claim is the mask's alone.
     let mut claim = alpha * mask_sum;
     let mut r = Vec::with_capacity(l);
@@ -81,10 +84,10 @@ pub fn verify(transcript: &mut Transcript, n_rows: usize) -> Result<(RowClaim, M
         claim = poly_eval(&coefficients, ri);
         r.push(ri);
     }
-    require(challenges_hide(alpha, &r, n_rows), VerifierError::ZkHiding)?;
+    require(challenges_hide(&r, n_rows), VerifierError::ZkHiding)?;
     let sides = transcript.next_scalars(3)?;
     let (a, b, c) = (sides[0], sides[1], sides[2]);
-    // claim = F(r) + alpha g(r), so g(r) = (claim + a b + c) / alpha. A zero alpha is the protocol's error event.
+    // claim = F(r) + alpha g(r), so g(r) = (claim + a b + c) / alpha.
     let mask = (claim + a * b + c) * alpha.inv();
     let gamma = transcript.sample();
     Ok((
