@@ -447,6 +447,258 @@ theorem unit_ok {k : Usize} {x : E} (h : whir.terms.unit k = .ok x) : k.val < 19
   apply E.ext_c <;> refine K.ext ?_ <;> rcases hc with h0 | h0 | h0 <;>
     simp [unitE, ← hzv, h0, Aeneas.Std.Array.from_val, List.getD_eq_getElem?_getD, hi2v]
 
+/-! ## The loops of `products` -/
+
+theorem shr_ok {x k z : Usize} (e : (x >>> k : Result Usize) = .ok z) : z.val = x.val / 2 ^ k.val := by
+  have hk : k.val < UScalarTy.Usize.numBits := by
+    by_contra hk
+    simp only [HShiftRight.hShiftRight, UScalar.shiftRight_UScalar, UScalar.shiftRight, hk, ite_false] at e
+    exact fail_not_ok e
+  have hs := UScalar.ShiftRight_spec x k hk
+  rw [e, WP.spec_ok] at hs
+  rw [hs.1, Nat.shiftRight_eq_div_pow]
+
+theorem multiple_ok {x y : Usize} {b : Bool} (h : core.num.Usize.is_multiple_of x y = .ok b) (hb : b = true) :
+    x.val % y.val = 0 := by
+  simp only [core.num.Usize.is_multiple_of, UScalar.is_multiple_of, Result.ok.injEq] at h
+  subst hb
+  simpa using h.symm
+
+theorem scale_loop (scale : E) (a : alloc.vec.Vec E) :
+    ∀ (m : Nat) (u : Usize) (wts res : alloc.vec.Vec E), a.val.length - u.val = m →
+      whir.terms.products_loop0 scale a wts u = .ok res →
+      res.val = wts.val ++ (List.range' u.val (a.val.length - u.val)).map (fun j ↦ scale * a.val.getD j 0) := by
+  intro m
+  induction m with
+  | zero =>
+    intro u wts res hm h
+    unfold whir.terms.products_loop0 at h
+    rw [loop] at h
+    obtain ⟨cf, hcf, h⟩ := bind_eq_ok'.mp h
+    unfold whir.terms.products_loop0.body at hcf
+    have : ¬ u < alloc.vec.Vec.len a := by scalar_tac
+    simp only [this, ite_false, Result.ok.injEq] at hcf
+    subst hcf
+    simp only [Result.ok.injEq] at h
+    subst h
+    simp [show a.val.length - u.val = 0 by omega]
+  | succ m ih =>
+    intro u wts res hm h
+    unfold whir.terms.products_loop0 at h
+    rw [loop] at h
+    obtain ⟨cf, hcf, h⟩ := bind_eq_ok'.mp h
+    unfold whir.terms.products_loop0.body at hcf
+    have hu : u < alloc.vec.Vec.len a := by scalar_tac
+    simp only [hu, ite_true] at hcf
+    obtain ⟨f, hf, hcf⟩ := bind_eq_ok'.mp hcf
+    simp only [primitives.field.gf2_64x3.F192.Insts.CoreOpsArithMulF192F192.mul, bind_ok] at hcf
+    obtain ⟨w1, hw1, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨u1, hu1, hcf⟩ := bind_eq_ok'.mp hcf
+    simp only [Result.ok.injEq] at hcf
+    subst hcf
+    have hu1' : u1.val = u.val + 1 := by simpa using add_eq_ok hu1
+    rw [ih u1 w1 res (by omega) h, push_eq_ok hw1, hu1', show a.val.length - u.val = (a.val.length - (u.val + 1)) + 1 by
+      omega, List.range'_succ, List.map_cons, List.append_assoc, List.singleton_append, index_eq_ok hf 0]
+
+/-- The small window's weight on lane `j`. -/
+def smallW (scale : E) (first : Nat) (eq : List E) (j : Nat) : E :=
+  if first ≤ j ∧ j - first < eq.length then scale * eq.getD (j - first) 0 else 0
+
+theorem small_loop (words : Slice U64) (scale : E) (lanes cell first : Usize) (eq : alloc.vec.Vec E) :
+    ∀ (m : Nat) (u : Usize) (W V W' V' : alloc.vec.Vec E), lanes.val - u.val = m →
+      whir.terms.products_loop1 words scale lanes cell first eq W V u = .ok (W', V') →
+      W'.val = W.val ++ (List.range' u.val (lanes.val - u.val)).map (smallW scale first.val eq.val) ∧
+      V'.val = V.val ++ (List.range' u.val (lanes.val - u.val)).map
+        (fun j ↦ ofK (wK words (cell.val * lanes.val + j))) := by
+  intro m
+  induction m with
+  | zero =>
+    intro u W V W' V' hm h
+    unfold whir.terms.products_loop1 at h
+    rw [loop] at h
+    obtain ⟨cf, hcf, h⟩ := bind_eq_ok'.mp h
+    unfold whir.terms.products_loop1.body at hcf
+    have : ¬ u < lanes := by scalar_tac
+    simp only [this, ite_false, Result.ok.injEq] at hcf
+    subst hcf
+    simp only [Result.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    simp [show lanes.val - u.val = 0 by omega]
+  | succ m ih =>
+    intro u W V W' V' hm h
+    unfold whir.terms.products_loop1 at h
+    rw [loop] at h
+    obtain ⟨cf, hcf, h⟩ := bind_eq_ok'.mp h
+    unfold whir.terms.products_loop1.body at hcf
+    have hu : u < lanes := by scalar_tac
+    simp only [hu, ite_true] at hcf
+    have step : ∀ (wt : E) (W1 V1 : alloc.vec.Vec E) (i3 : Usize) (f2 : U64) (u1 : Usize),
+        wt = smallW scale first.val eq.val u.val → alloc.vec.Vec.push W wt = .ok W1 →
+        i3.val = cell.val * lanes.val + u.val → Slice.index_usize words i3 = .ok f2 →
+        alloc.vec.Vec.push V (ofK (toK f2)) = .ok V1 → (u + 1#usize : Result Usize) = .ok u1 →
+        whir.terms.products_loop1 words scale lanes cell first eq W1 V1 u1 = .ok (W', V') →
+        W'.val = W.val ++ (List.range' u.val (lanes.val - u.val)).map (smallW scale first.val eq.val) ∧
+        V'.val = V.val ++ (List.range' u.val (lanes.val - u.val)).map
+          (fun j ↦ ofK (wK words (cell.val * lanes.val + j))) := by
+      intro wt W1 V1 i3 f2 u1 hwt hW1 hi3 hf2 hV1 hu1 h
+      have hu1' : u1.val = u.val + 1 := by simpa using add_eq_ok hu1
+      have hw : wK words (cell.val * lanes.val + u.val) = toK f2 := by
+        rw [wK, ← hi3, List.getD_eq_getElem?_getD, slice_get_ok hf2, Option.getD_some]
+      obtain ⟨e1, e2⟩ := ih u1 W1 V1 W' V' (by omega) h
+      rw [e1, e2, push_eq_ok hW1, push_eq_ok hV1, hu1', show lanes.val - u.val = (lanes.val - (u.val + 1)) + 1 by
+        omega, List.range'_succ, List.map_cons, List.map_cons, List.append_assoc, List.singleton_append,
+        List.append_assoc, List.singleton_append, hwt, hw]
+      exact ⟨rfl, rfl⟩
+    split_ifs at hcf with g1
+    · obtain ⟨i, hi, hcf⟩ := bind_eq_ok'.mp hcf
+      have hi' : i.val = u.val - first.val := sub_eq_ok hi
+      by_cases g2 : i < alloc.vec.Vec.len eq
+      · simp only [g2, ite_true] at hcf
+        obtain ⟨f, hf, hcf⟩ := bind_eq_ok'.mp hcf
+        simp only [primitives.field.gf2_64x3.F192.Insts.CoreOpsArithMulF192F192.mul,
+          primitives.field.gf2_64x3.F192.Insts.CoreConvertFromF64.from, bind_ok] at hcf
+        obtain ⟨W1, hW1, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨i2, hi2, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨i3, hi3, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨f2, hf2, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨V1, hV1, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨u1, hu1, hcf⟩ := bind_eq_ok'.mp hcf
+        simp only [Result.ok.injEq] at hcf
+        subst hcf
+        refine step _ W1 V1 i3 f2 u1 ?_ hW1 (by rw [add_eq_ok hi3, mul_eq_ok hi2]) hf2 hV1 hu1 h
+        have hlt : u.val - first.val < eq.val.length := by scalar_tac
+        rw [smallW, ite_pos' ⟨by scalar_tac, hlt⟩, ← index_eq_ok hf 0, hi']
+      · simp only [g2, ite_false, primitives.field.gf2_64x3.F192.ZERO,
+          primitives.field.gf2_64x3.F192.Insts.CoreConvertFromF64.from, bind_ok] at hcf
+        obtain ⟨W1, hW1, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨i2, hi2, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨i3, hi3, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨f2, hf2, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨V1, hV1, hcf⟩ := bind_eq_ok'.mp hcf
+        obtain ⟨u1, hu1, hcf⟩ := bind_eq_ok'.mp hcf
+        simp only [Result.ok.injEq] at hcf
+        subst hcf
+        refine step _ W1 V1 i3 f2 u1 ?_ hW1 (by rw [add_eq_ok hi3, mul_eq_ok hi2]) hf2 hV1 hu1 h
+        rw [smallW, ite_neg' (by intro c; apply g2; scalar_tac)]
+    · simp only [primitives.field.gf2_64x3.F192.ZERO,
+        primitives.field.gf2_64x3.F192.Insts.CoreConvertFromF64.from, bind_ok] at hcf
+      obtain ⟨W1, hW1, hcf⟩ := bind_eq_ok'.mp hcf
+      obtain ⟨i2, hi2, hcf⟩ := bind_eq_ok'.mp hcf
+      obtain ⟨i3, hi3, hcf⟩ := bind_eq_ok'.mp hcf
+      obtain ⟨f2, hf2, hcf⟩ := bind_eq_ok'.mp hcf
+      obtain ⟨V1, hV1, hcf⟩ := bind_eq_ok'.mp hcf
+      obtain ⟨u1, hu1, hcf⟩ := bind_eq_ok'.mp hcf
+      simp only [Result.ok.injEq] at hcf
+      subst hcf
+      refine step _ W1 V1 i3 f2 u1 ?_ hW1 (by rw [add_eq_ok hi3, mul_eq_ok hi2]) hf2 hV1 hu1 h
+      rw [smallW, ite_neg' (by intro c; apply g1; scalar_tac)]
+
+theorem ring_inner (lanes : Usize) (phi : Aeneas.Std.Array E 192#usize) (a : alloc.vec.Vec E)
+    (sums : alloc.vec.Vec U64) (k : Usize) :
+    ∀ (m : Nat) (u : Usize) (W V W' V' : alloc.vec.Vec E), lanes.val - u.val = m →
+      whir.terms.products_loop2_loop0 lanes phi a sums k W V u = .ok (W', V') →
+      W'.val = W.val ++ (List.range' u.val (lanes.val - u.val)).map
+        (fun j ↦ applyPhi (phiOf phi) (a.val.getD j 0 * unitE k.val)) ∧
+      V'.val = V.val ++ (List.range' u.val (lanes.val - u.val)).map
+        (fun j ↦ ofK (accK sums.val (k.val * lanes.val + j))) := by
+  intro m
+  induction m with
+  | zero =>
+    intro u W V W' V' hm h
+    unfold whir.terms.products_loop2_loop0 at h
+    rw [loop] at h
+    obtain ⟨cf, hcf, h⟩ := bind_eq_ok'.mp h
+    unfold whir.terms.products_loop2_loop0.body at hcf
+    have : ¬ u < lanes := by scalar_tac
+    simp only [this, ite_false, Result.ok.injEq] at hcf
+    subst hcf
+    simp only [Result.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    simp [show lanes.val - u.val = 0 by omega]
+  | succ m ih =>
+    intro u W V W' V' hm h
+    unfold whir.terms.products_loop2_loop0 at h
+    rw [loop] at h
+    obtain ⟨cf, hcf, h⟩ := bind_eq_ok'.mp h
+    unfold whir.terms.products_loop2_loop0.body at hcf
+    have hu : u < lanes := by scalar_tac
+    simp only [hu, ite_true] at hcf
+    obtain ⟨f, hf, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨f1, hf1, hcf⟩ := bind_eq_ok'.mp hcf
+    simp only [primitives.field.gf2_64x3.F192.Insts.CoreOpsArithMulF192F192.mul, bind_ok] at hcf
+    obtain ⟨f3, hf3, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨W1, hW1, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨i, hi, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨i1, hi1, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨i2, hi2, hcf⟩ := bind_eq_ok'.mp hcf
+    simp only [primitives.field.gf2_64x3.F192.Insts.CoreConvertFromF64.from, bind_ok] at hcf
+    obtain ⟨V1, hV1, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨u1, hu1, hcf⟩ := bind_eq_ok'.mp hcf
+    simp only [Result.ok.injEq] at hcf
+    subst hcf
+    have hu1' : u1.val = u.val + 1 := by simpa using add_eq_ok hu1
+    have hi1' : i1.val = k.val * lanes.val + u.val := by rw [add_eq_ok hi1, mul_eq_ok hi]
+    obtain ⟨e1, e2⟩ := ih u1 W1 V1 W' V' (by omega) h
+    rw [e1, e2, push_eq_ok hW1, push_eq_ok hV1, hu1', show lanes.val - u.val = (lanes.val - (u.val + 1)) + 1 by
+      omega, List.range'_succ, List.map_cons, List.map_cons, List.append_assoc, List.singleton_append,
+      List.append_assoc, List.singleton_append, apply_seq_ok hf3, (unit_ok hf1).2, index_eq_ok hf 0, accK, ← hi1',
+      index_eq_ok hi2]
+    exact ⟨rfl, rfl⟩
+
+/-- The ring's product `k`: lane weights and values. -/
+def ringRowW (phi : Aeneas.Std.Array E 192#usize) (a : List E) (lanes k : Nat) : List E :=
+  (List.range lanes).map fun j ↦ applyPhi (phiOf phi) (a.getD j 0 * unitE k)
+
+def ringRowV (sums : List U64) (lanes k : Nat) : List E :=
+  (List.range lanes).map fun j ↦ ofK (accK sums (k * lanes + j))
+
+theorem ring_outer (lanes : Usize) (phi : Aeneas.Std.Array E 192#usize) (a : alloc.vec.Vec E)
+    (sums : alloc.vec.Vec U64) :
+    ∀ (m : Nat) (k : Usize) (LW LV LW' LV' : alloc.vec.Vec (alloc.vec.Vec E)), 192 - k.val = m →
+      whir.terms.products_loop2 LW LV lanes phi a sums k = .ok (LW', LV') →
+      ∃ dW dV, LW'.val = LW.val ++ dW ∧ LV'.val = LV.val ++ dV ∧
+        dW.map (·.val) = (List.range' k.val (192 - k.val)).map (ringRowW phi a.val lanes.val) ∧
+        dV.map (·.val) = (List.range' k.val (192 - k.val)).map (ringRowV sums.val lanes.val) := by
+  intro m
+  induction m with
+  | zero =>
+    intro k LW LV LW' LV' hm h
+    unfold whir.terms.products_loop2 at h
+    rw [loop] at h
+    obtain ⟨cf, hcf, h⟩ := bind_eq_ok'.mp h
+    unfold whir.terms.products_loop2.body at hcf
+    have : ¬ k < 192#usize := by scalar_tac
+    simp only [this, ite_false, Result.ok.injEq] at hcf
+    subst hcf
+    simp only [Result.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨[], [], by simp, by simp, by simp [show 192 - k.val = 0 by omega],
+      by simp [show 192 - k.val = 0 by omega]⟩
+  | succ m ih =>
+    intro k LW LV LW' LV' hm h
+    unfold whir.terms.products_loop2 at h
+    rw [loop] at h
+    obtain ⟨cf, hcf, h⟩ := bind_eq_ok'.mp h
+    unfold whir.terms.products_loop2.body at hcf
+    have hk : k < 192#usize := by scalar_tac
+    simp only [hk, ite_true] at hcf
+    obtain ⟨⟨wts, vals⟩, hwv, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨LW1, hLW1, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨LV1, hLV1, hcf⟩ := bind_eq_ok'.mp hcf
+    obtain ⟨k1, hk1, hcf⟩ := bind_eq_ok'.mp hcf
+    simp only [Result.ok.injEq] at hcf
+    subst hcf
+    have hk1' : k1.val = k.val + 1 := by simpa using add_eq_ok hk1
+    obtain ⟨e1, e2⟩ := ring_inner lanes phi a sums k _ 0#usize _ _ wts vals rfl hwv
+    obtain ⟨dW, dV, f1, f2, f3, f4⟩ := ih k1 LW1 LV1 LW' LV' (by omega) h
+    refine ⟨wts :: dW, vals :: dV, by rw [f1, push_eq_ok hLW1]; simp, by rw [f2, push_eq_ok hLV1]; simp, ?_, ?_⟩
+    · rw [List.map_cons, f3, hk1', show 192 - k.val = (192 - (k.val + 1)) + 1 by omega, List.range'_succ,
+        List.map_cons, e1, ringRowW, List.range_eq_range']
+      simp [alloc.vec.Vec.new]
+    · rw [List.map_cons, f4, hk1', show 192 - k.val = (192 - (k.val + 1)) + 1 by omega, List.range'_succ,
+        List.map_cons, e2, ringRowV, List.range_eq_range']
+      simp [alloc.vec.Vec.new]
+
 end ZkMode.Extracted
 
 end
