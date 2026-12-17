@@ -148,7 +148,8 @@ trees of `tailGame` run on `noteBase` from no planted tree have the law of `engi
 `engineTriple`. -/
 theorem tail_engine (o : Opening) (first : Level) (rest : List Level) (s : QState) :
     (fun r ↦ (r.2.1.2.2, r.2.2)) <$> (nRun ((fun _ ↦ ()) <$> tailGame o first rest)).run (s, []) =ᵈ
-      engineOut o first rest s <$> engineTriple o first rest s := by
+      engineOut o first rest s <$>
+        engineTriple o first rest (fun proof ↦ lazyOps.lift (o.decide proof)) s := by
   unfold tailGame engineTriple enginePair engineEnd
   simp only [nRun_map, nRun_bind, StateT.run_map, StateT.run_bind, (noNote_lift _).run,
     (noNote_proveEnd _ _ _ _ _ _ _ _).run, qRun_liftCoins, nRun_note, openMoves, nRun_interp,

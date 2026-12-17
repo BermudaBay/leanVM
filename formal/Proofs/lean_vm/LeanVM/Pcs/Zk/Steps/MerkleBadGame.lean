@@ -259,20 +259,20 @@ noncomputable def enginePair (s : QState) :
   pure (coins, y)
 
 /-- **The end of an opening in the quiet run**, after the trace `y` of the prover's moves: the
-verifier's run and the distinguisher's decision, with the last state. -/
-noncomputable def engineEnd (s : QState) (y : Trace (Move Unit) Move.Answer EnvState × Unit) :
+verifier's run and what runs after the proof (`cont`), with the last state. -/
+noncomputable def engineEnd (cont : Option Proof → OracleComp LSpec Bool) (s : QState) (y : Trace (Move Unit) Move.Answer EnvState × Unit) :
     ProbComp (Bool × QState) :=
   (qRun (proveEnd o.shape (first :: rest) first o.commitment o.claim o.oodPoints o.seed
       (Trace.finalState (o.start first rest s) y.1).1 >>= fun proof ↦
-        lazyOps.lift (o.decide proof))).run (Trace.finalState (o.start first rest s) y.1).2
+        cont proof)).run (Trace.finalState (o.start first rest s) y.1).2
 
 /-- **The opening and the decision in the engine's form**: the prover's moves (`enginePair`),
 then the end of the opening (`engineEnd`). -/
-noncomputable def engineTriple (s : QState) :
+noncomputable def engineTriple (cont : Option Proof → OracleComp LSpec Bool) (s : QState) :
     ProbComp ((LaneRandomness K × List SwitchRandomness) ×
       (Trace (Move Unit) Move.Answer EnvState × Unit) × (Bool × QState)) := do
   let cy ← enginePair o first rest s
-  let z ← engineEnd o first rest s cy.2
+  let z ← engineEnd o first rest cont s cy.2
   pure (cy.1, cy.2, z)
 
 /-- **The log and the planted trees of a run in the engine's form**: the last log, and the leaves
@@ -296,7 +296,9 @@ noncomputable def engineWorld (distinguisher : AskDistinguisher) :
   | none => pure (pre.2.2.2, [])
   | some o =>
     match ladder o.shape.n o.shape.logInvRate with
-    | some (first :: rest) => engineOut o first rest pre.2 <$> engineTriple o first rest pre.2
+    | some (first :: rest) =>
+      engineOut o first rest pre.2 <$>
+        engineTriple o first rest (fun proof ↦ lazyOps.lift (o.decide proof)) pre.2
     | _ => pure (pre.2.2.2, [])
 
 /-- **The logged world queries `H` at most `Q + 2^34` times**, for a distinguisher of at most `Q`
@@ -589,13 +591,13 @@ theorem stepHit_le (hlevels : ladder o.shape.n o.shape.logInvRate = some (first 
 /-- **The end of the run hits with probability at most `N 2^31 / 2^832`**
 (`secret_unpredictable_end` with `row_unpredictable_follows`). -/
 theorem endHit_le (hlevels : ladder o.shape.n o.shape.logInvRate = some (first :: rest))
-    (s : QState) :
-    Pr{let t ← engineTriple o first rest s}[EndHit o first rest N s t.1 t.2.1 t.2.2] ≤
+    (cont : Option Proof → OracleComp LSpec Bool) (s : QState) :
+    Pr{let t ← engineTriple o first rest cont s}[EndHit o first rest N s t.1 t.2.1 t.2.2] ≤
       ENNReal.ofReal (N * 2 ^ 31 / 2 ^ 832) := by
   have h := Common.Interactive.secret_unpredictable_end (proverCoins o.shape).toProbComp
     (fun coins ↦ iopStrategy o.shape (first :: rest) first o.commitment o.claim o.oodPoints
       o.words coins)
-    (qEnv proverFuel) (engineEnd o first rest s) (EndHit o first rest N s)
+    (qEnv proverFuel) (engineEnd o first rest cont s) (EndHit o first rest N s)
     (((N * 2 ^ 31 : Nat) : ℝ≥0∞) * leafBound) (fun y z _ ↦ ?_) (o.start first rest s)
   · refine le_trans (le_of_eq ?_) (h.trans (le_of_eq ?_))
     · simp only [engineTriple, enginePair, bind_assoc, map_bind, bind_pure_comp,
