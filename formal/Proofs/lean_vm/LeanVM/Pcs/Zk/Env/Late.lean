@@ -314,6 +314,64 @@ theorem envBad_le (env : EnvComp Bool) (k G : Nat) (hk : env.CommitsAtMost k)
   · rw [lateLogged, prEvent_map]
     rfl
 
+/-! ## The bad log, opening by opening -/
+
+/-- The leaves `l` as queries of `H`, last first. -/
+def hashesOf (l : List Bytes) : List LazyEvent := l.reverse.map .hashed
+
+theorem opened_not_mem_hashesOf (l : List Bytes) (d : Bytes) (H : List LazyEvent)
+    (h : H <+: hashesOf l) : LazyEvent.opened d ∉ H := fun hm ↦ by
+  obtain ⟨x, -, hx⟩ := List.mem_map.mp (h.subset hm)
+  cases hx
+
+/-- A hit stays one after queries of `H` before. -/
+theorem leafHit_prefix (l : List Bytes) {Q : List LazyEvent} {L : List Bytes}
+    (h : LeafHit Q L) : LeafHit (hashesOf l ++ Q) L := by
+  obtain ⟨d, before, after, rfl, hopen, hd⟩ := h
+  refine ⟨d, hashesOf l ++ before, after, by simp, fun hm ↦ ?_, hd⟩
+  rcases List.mem_append.mp hm with hm | hm
+  · exact opened_not_mem_hashesOf l d _ (List.prefix_refl _) hm
+  · exact hopen hm
+
+/-- A leaf of `l` among `L` is a hit after the queries `hashesOf l`. -/
+theorem leafHit_of_mem {l L : List Bytes} {a : Bytes} (hl : a ∈ l) (hL : a ∈ L)
+    (Q : List LazyEvent) : LeafHit (hashesOf l ++ Q) L := by
+  obtain ⟨b, c, hbc⟩ := List.append_of_mem (List.mem_map_of_mem (f := LazyEvent.hashed)
+    (List.mem_reverse.mpr hl))
+  refine ⟨a, b, c ++ Q, by rw [hashesOf, hbc]; simp, fun hm ↦ ?_, hL⟩
+  exact opened_not_mem_hashesOf l a b ⟨_, by rw [hashesOf, hbc]⟩ hm
+
+/-- **A bad log of planted groups is bad at one group**, the leaves of the groups before as
+queries of `H` before the log. -/
+theorem logBad_attr : ∀ (P : List (List (List Bytes))) (Q : List LazyEvent),
+    LogBad (Q, P.flatten) →
+      ∃ m < P.length, LogBad (hashesOf ((P.take m).flatten.flatten) ++ Q, P.getD m [])
+  | [], Q, h => by
+    rcases h with ⟨_, _, _, _, _, hd⟩ | h
+    · simp at hd
+    · simp at h
+  | g :: P, Q, h => by
+    have hsplit : (g :: P).flatten.flatten = g.flatten ++ P.flatten.flatten := by simp
+    by_cases hg : LogBad (Q, g)
+    · exact ⟨0, by simp, by simpa [hashesOf] using hg⟩
+    have hP : LogBad (hashesOf g.flatten ++ Q, P.flatten) := by
+      simp only [LogBad, List.flatten_cons, List.flatten_append] at h hg ⊢
+      push Not at hg
+      rcases h with ⟨d, before, after, hQ, hopen, hd⟩ | h
+      · rcases List.mem_append.mp hd with hd | hd
+        · exact absurd ⟨d, before, after, hQ, hopen, hd⟩ hg.1
+        · exact .inl (leafHit_prefix _ ⟨d, before, after, hQ, hopen, hd⟩)
+      · rw [List.nodup_append] at h
+        by_cases hPn : P.flatten.flatten.Nodup
+        · refine .inl ?_
+          by_contra hno
+          refine h ⟨hg.2, hPn, fun a ha b hb hab ↦ hno ?_⟩
+          exact leafHit_of_mem ha (hab ▸ hb) Q
+        · exact .inr hPn
+    obtain ⟨m, hm, hbad⟩ := logBad_attr P _ hP
+    refine ⟨m + 1, by simp; omega, ?_⟩
+    simpa [hashesOf, List.take_succ_cons, List.append_assoc] using hbad
+
 end LeanPcs.Zk
 
 end
