@@ -32,6 +32,7 @@ public import LeanVM.Pcs.Complete.Theorem
 public import LeanVM.Pcs.Zk.Main
 public import LeanVM.Pcs.Zk.Env
 public import LeanVM.ZkMode.Hybrid
+public import LeanVM.ZkMode.Adaptive
 public import LeanVM.ZkMode.Rec
 
 public section
