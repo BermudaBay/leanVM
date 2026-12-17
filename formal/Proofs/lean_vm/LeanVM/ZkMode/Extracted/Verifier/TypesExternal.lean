@@ -18,6 +18,9 @@ namespace verifier
 /-- `verifier::field::E`. -/
 abbrev field.E : Type := LeanVM.Parameters.E
 
+/-- `verifier::field::Scaled`, multiplication by `r` through a table: `r`. -/
+abbrev field.Scaled : Type := field.E
+
 /-- `verifier::transcript::Transcript`, modelled: the scalars the proof still sends, read in order,
 and the challenges still to draw, in order. -/
 structure transcript.Transcript where

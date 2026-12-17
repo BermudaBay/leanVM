@@ -1,6 +1,7 @@
 module
 
 public import LeanVM.ZkMode.Extracted.Spartan
+public import LeanVM.ZkMode.Extracted.EqKernel
 
 /-!
 # The extracted `outer.rs` refines the model
@@ -16,18 +17,6 @@ the recorder's rows as affine forms in the padded scalars (`affOf`), pulled back
 namespace ZkMode.Extracted
 
 open Aeneas Aeneas.Std Result LeanVM.Parameters verifier Finset
-
-theorem ite_pos' {α : Type} {c : Prop} [Decidable c] {a b : α} (h : c) : (if c then a else b) = a := by
-  simp [h]
-
-theorem ite_neg' {α : Type} {c : Prop} [Decidable c] {a b : α} (h : ¬ c) : (if c then a else b) = b := by
-  simp [h]
-
-theorem dite_pos' {α : Type} {c : Prop} [Decidable c] {a : c → α} {b : ¬ c → α} (h : c) :
-    dite c a b = a h := by simp [h]
-
-theorem dite_neg' {α : Type} {c : Prop} [Decidable c] {a : c → α} {b : ¬ c → α} (h : ¬ c) :
-    dite c a b = b h := by simp [h]
 
 /-! ## The pull-back is linear -/
 
@@ -291,13 +280,6 @@ theorem add_side_ok (nodes' : List Rec.Node) {nodes s : Slice field.E} {c c' wt 
       simp [Slice.set, Slice.setAtNat]
     rw [this, vw_set he2, T_single]
     rfl
-
-theorem slice_get_ok {α : Type} {v : Slice α} {i : Usize} {x : α}
-    (h : Slice.index_usize v i = .ok x) : v.val[i.val]? = some x := by
-  unfold Slice.index_usize at h
-  split at h <;> rename_i hi
-  · exact absurd h fail_not_ok
-  · simp only [Result.ok.injEq] at h; subst h; simpa using hi
 
 theorem array_get_ok {α : Type} {n : Usize} {v : Array α n} {i : Usize} {x : α}
     (h : Array.index_usize v i = .ok x) : v.val[i.val]? = some x := by
@@ -753,16 +735,6 @@ theorem pull_back_len {r : zk.record.Recorder} {weights : alloc.vec.Vec field.E}
 
 /-! ## `row_claim` is the model's row claim -/
 
-theorem eq_kernel_ok {p : Slice field.E} {eq : alloc.vec.Vec field.E} (h : multilinear.eq_kernel p = .ok eq) :
-    eq.val.length = 2 ^ p.val.length ∧ ∀ x < 2 ^ p.val.length, vw eq.val x = eqk p.val x := by
-  unfold multilinear.eq_kernel at h
-  split at h
-  · simp only [Result.ok.injEq] at h
-    subst h
-    refine ⟨by simp, fun x hx ↦ ?_⟩
-    simp [vw, List.getD_eq_getElem?_getD, hx]
-  · exact absurd h fail_not_ok
-
 theorem affOf_eval' {nodes : List Rec.Node} {H A p : Nat} {s : Rec.Var → E} (hs : SentBy nodes H A s)
     (hp : p = H + A) (x : Rec.Sym) :
     (affOf nodes H p x).eval (fun i ↦ s (varOf H i)) = (sideVal nodes x).2 := by
@@ -811,7 +783,7 @@ theorem row_claim_refines {r : zk.record.Recorder} {sh : zk.outer.KeyShape} {cla
   simp only [deref_val] at heqlen heqv
   have hfit := R.rows_fit
   have heqr : ∀ x < R.rows + 2, vw eq.val x = R.eqr x := fun x hx ↦ by
-    rw [heqv x (by rw [← hlen]; omega), Run.eqr, hpoint]
+    unfold vw; rw [heqv x (by rw [← hlen]; omega), Run.eqr, hpoint]
   have hsc : ∀ k < 3, (Array.make 3#usize [1, claim.gamma, claim.gamma * claim.gamma]).val.getD k 0 =
       R.gamma ^ k := fun k hk ↦ by
     rcases k with _ | _ | _ | k <;> simp [Array.make, hgamma, pow_two]

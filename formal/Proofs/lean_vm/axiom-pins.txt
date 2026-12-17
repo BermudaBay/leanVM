@@ -105,6 +105,7 @@ ZkMode.Extracted.mask_weight_refines
 ZkMode.Extracted.log_rows_refines
 ZkMode.Extracted.rounds_ok
 ZkMode.Extracted.verify_refines
+ZkMode.Extracted.eq_kernel_ok
 ZkMode.Extracted.verify_maskValue
 ZkMode.Extracted.keys_at_refines
 ZkMode.Extracted.entries_refines
