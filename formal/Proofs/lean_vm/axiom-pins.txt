@@ -106,3 +106,9 @@ ZkMode.Extracted.log_rows_refines
 ZkMode.Extracted.rounds_ok
 ZkMode.Extracted.verify_refines
 ZkMode.Extracted.verify_maskValue
+ZkMode.Extracted.keys_at_refines
+ZkMode.Extracted.entries_refines
+ZkMode.Extracted.of_refines
+ZkMode.Extracted.row_claim_refines
+ZkMode.Extracted.mask_weights_refines
+ZkMode.Extracted.pull_back_len
