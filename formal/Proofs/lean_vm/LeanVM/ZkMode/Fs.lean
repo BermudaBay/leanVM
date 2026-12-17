@@ -18,7 +18,9 @@ their weights; a distinguisher with `π` and `π⁻¹` then reads the view.
   transcript does) and gives up, before anything reads a value the check protects, when a predicate
   of `Run.Good` fails: the OOD part's rank at the stack's points, then the rest of the stack's and the
   outer proof's, then the key's rank. `tries`: at most `n` attempts (§4.1, `MAX_ZK_ATTEMPTS`).
-* `zkReal`: the honest prover's world; `zkReal_commitsAtMost`: two commitments an attempt.
+* `zkReal`: the honest prover's world; `zkReal_commitsAtMost`: two commitments an attempt;
+  `attempt_calls`: an attempt's calls of `π`, `Proto.attemptCalls`.
+* `FsSecret.Valid`: the record holds at every walk the walk stage returns.
 -/
 
 @[expose] public section
