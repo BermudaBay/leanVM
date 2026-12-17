@@ -30,7 +30,7 @@ public import LeanVM.Guest.B1.Whir.CHonNamed
 public import LeanVM.Pcs.Sound.Main
 public import LeanVM.Pcs.Complete.Theorem
 public import LeanVM.Pcs.Zk.Main
-public import LeanVM.ZkMode.Delta
+public import LeanVM.ZkMode.Reject
 public import LeanVM.ZkMode.Rec
 
 public section
@@ -111,5 +111,11 @@ info: 'ZkMode.zkMode_zeroKnowledge_delta' depends on axioms: [propext, Classical
 /-- info: 'ZkMode.Rec.srun_counts' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms ZkMode.Rec.srun_counts
+
+/--
+info: 'ZkMode.zkMode_zeroKnowledge_reject' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.zkMode_zeroKnowledge_reject
 
 end
