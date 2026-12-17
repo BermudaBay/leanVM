@@ -14,7 +14,7 @@ fast_copy_modules Spec LeanVM.ZkMode LeanVM.Protocol
 `scripts/zk-view/view_dump.rs` writes (format `leanvm-zk-view 1`; `scripts/zk-view/run.sh` makes it
 and runs this): the seed's masks and keys, the record's rows as affine forms in the padded scalars'
 values (`pull_back`), the challenges, and what the proof sends. It builds the model's `Run` and
-`Secret` from them and compares the model's view (`Compose.lean`'s `real`, at those coins) with the
+`Secret` from them and compares the model's values (`Compose.lean`'s `Run`, `Secret`, at those coins) with the
 proof's:
 
 * the key vector's place, `Run.keyVars`/`keyMaskAt` and `Rec.entries`, against `key_stack`;
@@ -85,7 +85,7 @@ def check (dump : Array (String × Array E)) : IO Bool := do
   let record : Array (Affine padded) := sideLines.map (affine padded)
   let gd := get "gamma_delta"
   let (tauA, rA, alpha) := (get "tau", get "r", (get "alpha").getD 0 0)
-  let run : Run Unit Unit :=
+  let run : Run :=
     { stackVars := 0, stackOod := ([], []), stackWeight := 0, stackMaskAt := 0
       keyOod := ((get "key_ood_z0").toList, (get "key_ood_z1").toList)
       padded
@@ -97,9 +97,7 @@ def check (dump : Array (String × Array E)) : IO Bool := do
       alpha
       point := fun i ↦ rA.getD i 0
       gamma := gd.getD 0 0
-      delta := gd.getD 1 0
-      stackOpening := ⟨fun _ ↦ pure (), fun _ ↦ pure ()⟩
-      keyOpening := ⟨fun _ ↦ pure (), fun _ ↦ pure ()⟩ }
+      delta := gd.getD 1 0 }
   let keys := get "keys_hidden" ++ get "keys_aux"
   let keysFn : Fin padded → E := fun i ↦ keys.getD i 0
   let hiddenX := (get "hidden_sent").zipWith (· + ·) (get "keys_hidden")

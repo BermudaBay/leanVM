@@ -470,6 +470,40 @@ theorem attemptD_close_sim : CloseS (attemptD p s) (simAttempt p) 0 := by
 theorem attempt_close (hrows : s.RowsHold) : CloseS (attemptI p s) (simAttempt p) (1 / 2 ^ 192) :=
   ((attemptI_close_D p s hrows).trans (attemptD_close_sim p s)).mono (by norm_num)
 
+/-! ## Zero knowledge -/
+
+/-- **The zero-knowledge bound**, concrete in the calls `Q` of `π` and `π⁻¹` (the attempts' and the
+distinguisher's) and the attempts `n`: Lemma Z inside the zk proof's environment (`2 n` commitments,
+`envZeroKnowledgeBound`) and Lemma S once an attempt. -/
+def zkModeBound (Q n : Nat) : Rat :=
+  ((Q + n * 2 ^ 35 : ℕ) : Rat) ^ 2 / 2 ^ 508 + 2 * n * (((Q + n * 2 ^ 36 : ℕ) : Rat) / 2 ^ 188) + n / 2 ^ 192
+
+theorem envBound_eq (Q n : Nat) : envZeroKnowledgeBound Q (n * 2) + n / 2 ^ 192 = zkModeBound Q n := by
+  unfold envZeroKnowledgeBound zkModeBound
+  rw [show Q + n * 2 * 2 ^ 34 = Q + n * 2 ^ 35 by ring, show Q + n * 2 * 2 ^ 35 = Q + n * 2 ^ 36 by ring,
+    Nat.cast_mul, Nat.cast_ofNat, mul_comm (n : Rat) 2]
+
+/-- **zk-mode proofs are zero knowledge** in the random-permutation model. The honest prover's
+world (`zkReal`: at most `n` attempts, each committing the masked stack, reading the walk's, the
+outer proof's and `δ`'s Fiat–Shamir challenges by calls of `π`, sending the padded scalars and the
+outer proof, committing the masked key vector, opening both with leanPCS, and giving up when a
+predicate of `Run.Good` fails), then any distinguisher `D` of the view with `π` and `π⁻¹`, and the
+simulator's world (`zkSim`: given only the public side `p`, programming `π`), output `true` with
+probabilities within `zkModeBound (n A + Q_D) n`. Attempts of at most `A` calls and a distinguisher
+of at most `Q_D`; the witness satisfies the record (`hrows`). -/
+theorem zeroKnowledge_holds (p : Proto) (s : FsSecret) (hrows : s.RowsHold) (D : Option FsView → Rpm.Comp Bool)
+    (n : Nat) {A QD : Nat} (hA : ∀ h, (attempt p s h).CallsAtMost A)
+    (hD : ∀ v, (D v).QueryCostAtMost Rpm.permutationCallCost QD) :
+    Pr (Rpm.run (realEnv (zkReal p s D n))) (· = true) - Pr (zkSim p D n) (· = true) ≤ zkModeBound (n * A + QD) n ∧
+      Pr (zkSim p D n) (· = true) - Pr (Rpm.run (realEnv (zkReal p s D n))) (· = true) ≤
+        zkModeBound (n * A + QD) n := by
+  have h1 := zkReal_close_ideal p s D n hA hD
+  have h2 := (ideal_close_sim p s D n (attempt_close p s hrows)).pr (· = true)
+  have e : (n : Rat) * (1 / 2 ^ 192) = n / 2 ^ 192 := by ring
+  rw [e] at h2
+  rw [← envBound_eq]
+  constructor <;> linarith [h1.1, h1.2, h2.1, h2.2]
+
 end ZkMode
 
 end

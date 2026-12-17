@@ -43,13 +43,10 @@ structure Walk where
 /-- The outer proof's challenges `τ`, `α`, `r`, `γ`. -/
 abbrev OuterCh (l : Nat) : Type := (Fin l → E) × E × (Fin l → E) × E
 
-/-- No opening: the `Run`'s openings are not read here. -/
-def Opening.none {C : Type} : Opening C Unit := ⟨fun _ ↦ pure (), fun _ ↦ pure ()⟩
-
 /-- **The `Run` of an attempt**: the walk, the stack's mask place and OOD points, the outer
 challenges, the key's OOD points and `δ`. -/
 def Walk.run (w : Walk) (vars maskAt : Nat) (ptsS : List E × List E) (oc : OuterCh w.rounds)
-    (ptsK : List E × List E) (δ : E) : Run Unit Unit where
+    (ptsK : List E × List E) (δ : E) : Run where
   stackVars := vars
   stackOod := ptsS
   stackWeight := w.stackWeight
@@ -65,8 +62,6 @@ def Walk.run (w : Walk) (vars maskAt : Nat) (ptsS : List E × List E) (oc : Oute
   point := oc.2.2.1
   gamma := oc.2.2.2
   delta := δ
-  stackOpening := Opening.none
-  keyOpening := Opening.none
 
 /-- **The statement's public side**: the stack's shape and mask place, the key's rate, and the
 Fiat–Shamir stages, each any computation of the model on the transcript so far: the walk's
@@ -114,7 +109,7 @@ def OodGood (n maskAt : Nat) (pts : List E × List E) : Prop :=
     (maskMatrix 16 (keyWeights n pts.1 pts.2) maskAt).rank = 6
 
 /-- **The stack's and the outer proof's predicates** of `Run.Good`. -/
-def StackGood (r : Run Unit Unit) : Prop :=
+def StackGood (r : Run) : Prop :=
   r.stackOod.1.length = r.stackVars ∧ r.stackOod.2.length = r.stackVars ∧
     r.stackMaskAt + 16 ≤ 2 ^ r.stackVars ∧
     (maskMatrix 16 (stackWeights r.stackVars r.stackOod.1 r.stackOod.2 r.stackWeight)
@@ -122,10 +117,10 @@ def StackGood (r : Run Unit Unit) : Prop :=
     r.alpha ≠ 0 ∧ r.e₁ ≠ 0 ∧ r.e₂ ≠ 0 ∧ r.e₁ ≠ r.e₂
 
 /-- **The key's predicate**: rank `6` of its OOD answers on its mask. -/
-def KeyGood (r : Run Unit Unit) : Prop :=
+def KeyGood (r : Run) : Prop :=
   (maskMatrix 16 (keyWeights r.keyVars r.keyOod.1 r.keyOod.2) r.keyMaskAt).rank = 6
 
-theorem good_of (r : Run Unit Unit) (h₁ : StackGood r) (h₂ : KeyGood r) : r.Good :=
+theorem good_of (r : Run) (h₁ : StackGood r) (h₂ : KeyGood r) : r.Good :=
   ⟨⟨h₁.1, h₁.2.1⟩, h₁.2.2.1, h₁.2.2.2.1, h₂, h₁.2.2.2.2.1, h₁.2.2.2.2.2.1, h₁.2.2.2.2.2.2.1,
     h₁.2.2.2.2.2.2.2⟩
 
