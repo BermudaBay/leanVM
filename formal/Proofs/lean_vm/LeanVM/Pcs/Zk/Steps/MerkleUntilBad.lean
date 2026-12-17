@@ -365,6 +365,31 @@ theorem cacheRel_empty : CacheRel [] (∅ : RomCache) (∅, []) where
   touched _ h := absurd rfl h
   opened before after data h := by simp at h
 
+/-- **Two runs coupled until a bad event of the second** output `true` with probabilities within
+that of the bad event, both ways. -/
+theorem close_of_relTriple {α β : Type} {X : ProbComp α} {Y : ProbComp β} (fx : α → Bool)
+    (fy : β → Bool) (bad : β → Prop) (h : RelTriple X Y fun z w ↦ bad w ∨ fx z = fy w) :
+    Pr{let z ← X}[fx z = true] ≤ Pr{let w ← Y}[fy w = true] + Pr{let w ← Y}[bad w] ∧
+      Pr{let w ← Y}[fy w = true] ≤ Pr{let z ← X}[fx z = true] + Pr{let w ← Y}[bad w] := by
+  constructor
+  · calc Pr{let z ← X}[fx z = true]
+        ≤ Pr{let w ← Y}[fy w = true ∨ bad w] :=
+          prEvent_le_of_relTriple h fun z w h hz ↦ by
+            rcases h with hb | h
+            · exact Or.inr hb
+            · exact Or.inl (h ▸ hz)
+      _ ≤ _ := prEvent_or_le _ _ _
+  · calc Pr{let w ← Y}[fy w = true]
+        ≤ Pr{let w ← Y}[bad w] + Pr{let w ← Y}[fy w = true ∧ ¬ bad w] :=
+          prEvent_le_prEvent_add_prEvent_and_not _ _ _
+      _ ≤ Pr{let w ← Y}[bad w] + Pr{let z ← X}[fx z = true] := by
+          gcongr
+          refine prEvent_le_of_relTriple (relTriple_symm h) fun w z h hw ↦ ?_
+          rcases h with hb | h
+          · exact absurd hb hw.2
+          · exact h ▸ hw.1
+      _ = _ := add_comm _ _
+
 /-- **`H1` and `H2` agree until a bad event** (`merkleLazy_untilBad`): `romWorld` and the
 Merkle-lazy world output `true` with probabilities within that of `M1` or `M2` in the Merkle-lazy
 world, both ways. -/
@@ -387,8 +412,9 @@ theorem merkleLazy_untilBad (distinguisher : AskDistinguisher) :
       (fun w ↦ (w.1.1.1, w.2.2)) <$> runL L σ₀ (∅, []) := by
     simp [lazyWorldLogged, lazyGame, runL, StateT.run'_eq, hσ₀, hL]
   have hcoupled : RelTriple (runR R σ₀ ∅) (runL L σ₀ (∅, []))
-      fun z w ↦ BadX [] w.2.2 ∨ (z.1.2 = w.1.2 ∧ z.1.1 = w.1.1.1) :=
-    Coupled.game distinguisher σ₀ ∅ (∅, []) cacheRel_empty
+      fun z w ↦ (M1 w.2.2 ∨ M2 w.2.2) ∨ z.1.1 = w.1.1.1 :=
+    relTriple_post_mono (Coupled.game distinguisher σ₀ ∅ (∅, []) cacheRel_empty)
+      fun z w h ↦ h.imp (badX_nil _).mp fun h ↦ h.2
   have herase : Pr{let z ← runR L σ₀ ∅}[z.1.1.1 = true] =
       Pr{let w ← runL L σ₀ (∅, [])}[w.1.1.1 = true] := by
     have h := relTriple_runR_runL L σ₀ (∅, [])
@@ -397,26 +423,8 @@ theorem merkleLazy_untilBad (distinguisher : AskDistinguisher) :
   rw [hrom, hhyb, hlog]
   simp only [prEvent_map]
   rw [herase]
-  constructor
-  · calc Pr{let z ← runR R σ₀ ∅}[z.1.1 = true]
-        ≤ Pr{let w ← runL L σ₀ (∅, [])}[w.1.1.1 = true ∨ (M1 w.2.2 ∨ M2 w.2.2)] :=
-          prEvent_le_of_relTriple hcoupled fun z w h hz ↦ by
-            rcases h with hb | ⟨-, h⟩
-            · exact Or.inr ((badX_nil _).mp hb)
-            · exact Or.inl (h ▸ hz)
-      _ ≤ _ := prEvent_or_le _ _ _
-  · calc Pr{let w ← runL L σ₀ (∅, [])}[w.1.1.1 = true]
-        ≤ Pr{let w ← runL L σ₀ (∅, [])}[M1 w.2.2 ∨ M2 w.2.2] +
-            Pr{let w ← runL L σ₀ (∅, [])}[w.1.1.1 = true ∧ ¬ (M1 w.2.2 ∨ M2 w.2.2)] :=
-          prEvent_le_prEvent_add_prEvent_and_not _ _ _
-      _ ≤ Pr{let w ← runL L σ₀ (∅, [])}[M1 w.2.2 ∨ M2 w.2.2] +
-            Pr{let z ← runR R σ₀ ∅}[z.1.1 = true] := by
-          gcongr
-          refine prEvent_le_of_relTriple (relTriple_symm hcoupled) fun w z h hw ↦ ?_
-          rcases h with hb | ⟨-, h⟩
-          · exact absurd ((badX_nil _).mp hb) hw.2
-          · exact h ▸ hw.1
-      _ = _ := add_comm _ _
+  exact close_of_relTriple (X := runR R σ₀ ∅) (Y := runL L σ₀ (∅, [])) (fun z ↦ z.1.1)
+    (fun w ↦ w.1.1.1) _ hcoupled
 
 end LeanPcs.Zk
 
