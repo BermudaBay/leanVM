@@ -11,16 +11,20 @@ masked stack, reading the walk's, the outer proof's and `δ`'s challenges by cal
 (`Proto.walk`, `Proto.outer`, `Proto.final`: any computations of the model), sending the padded
 scalars and the outer proof, committing the masked key vector and opening both commitments; an
 attempt gives up when a predicate of `Run.Good` fails. The simulator (`simAttempt`, `zkSim`) is given
-the public side `Proto` alone and programs `π`. For a distinguisher of `Q_D` calls and attempts of
-`A` calls, the two worlds are within
+the public side `Proto` alone and programs `π`. For a distinguisher of `Q_D` calls, the two worlds are
+within
 
   `zkModeBound (n A + Q_D) n = (Q + n 2^35)^2 / 2^508 + 2 n (Q + n 2^36) / 2^188 + n / 2^192`,
 
-`Q = n A + Q_D`: Lemma Z inside the environment (`envZeroKnowledge`, `2 n` commitments), then per
+`Q = n A + Q_D`, `A = p.attemptCalls = 2 n_S + walk + outer + 2 n_K + final` the calls of one attempt
+(`attempt_calls`: the stack's and the key's OOD coordinates, the stages' calls, which `Proto` bounds;
+commitments and openings are the environment's, counted by Lemma Z): Lemma Z inside the environment (`envZeroKnowledge`, `2 n` commitments), then per
 attempt (`attempt_close`, `Hybrid.lean`) the hybrids A (the key claim's value the verifier's,
 completeness), B (the key's OOD answers, rank 6), S (the outer proof, `1/2^192`), P (the padded
 scalars) and the joint step (the stack's OOD answers by rank 6 at its points, then `T` by rank 9 at
-each walk). The one hypothesis on the witness is `FsSecret.RowsHold`.
+each walk). The one hypothesis on the witness is its validity, `FsSecret.Valid`: the record holds
+at the padded scalars' values at every walk the walk stage returns. (It replaced `RowsHold`, which
+asked it of every `Walk`, a record `1 · 1 = 0` among them, and so held of no witness.)
 
 ## Lemma Rec, the prover's side (`Rec.lean`)
 
@@ -35,6 +39,10 @@ is a straight-line program (`Instr`) over the values it made.
   challenges or public constants: the dry count over zeros is the proof's.
 * `pull_keys`, `keys_eq`: the keys' weights in the pull-back are the shape's, no constant enters.
 * `keyPlace_eq`: the key vector's layout and mask place are the counts'.
+* `rows_hold` (validity): if the plain walk (`prun`, the verifier's code over the values) accepts the
+  hidden scalars `x`, the prover's record of the same program, each sent as `x + k`, has every row
+  holding at its node values (`run_inv`, step by step: `x + k + k = x`, a product's or inverse's row,
+  `require_eq`'s row `(a + b) · 1 = 0`).
 
 ## Padded scalars: `x + k` (Lemma P)
 
@@ -75,6 +83,8 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
 * The walk is a straight-line program over `Sym` (`Rec.Instr`): the Rust's generic code sees a value
   only through `Value`, which has no comparison; this is read off the code, not extracted.
 * `Rec.lean` transcribes `record.rs` by hand; `Run.record` is its pull-back, cross-checked on one run.
+  So `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
+  values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
   ones as `x + k`, as it reads them (`Transcript::next_scalar`, `crates/verifier/src/transcript.rs:232`),
   between the walk's challenges, and the outer proof's challenges follow its messages: `τ`, the
@@ -85,15 +95,27 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   scalars, as in the Rust, but not interleaved. Not modelled because each interleaving needs the
   hybrids per message, on a stage that sends and calls `π` in turn: Lemma P per scalar (its key is
   fresh) and Lemma S per round (each round's Libra mask is fresh, `libraMessages`), with the sides
-  last. The model's Lemmas are stated at fixed challenges, so this is their adaptive form, not
-  proved here.
+  last. The adaptive forms are proved per message on a stage that reads messages between its
+  challenges (`Adaptive.lean`): `padded_adaptive` (each `x(ctx) + k`, its key fresh) and
+  `rounds_adaptive` (each round, its mask pair fresh, where `α ≠ 0`); `zeroKnowledge_holds` does
+  not use them yet: its stages still read in the coarse order. Two steps remain to use them:
+  (1) the prover's value of a hidden scalar as a function of the walk's context, not of the finished
+  walk (`FsSecret.values`), and the walk stage an `MComp`; (2) for the rounds, the Libra mask drawn
+  whole before the mask sum must be drawn a pair per round (a lazy-sampling exchange past the
+  stage's calls, after hybrid B leaves the mask only in the messages; the mask sum is uniform by
+  `g_c`), and `α ≠ 0` must be known before the rounds are absorbed: the Rust checks it with
+  `e₁, e₂` after the rounds (`challenges_hide`, `spartan.rs:84`), so an attempt it abandons at
+  `α = 0` has absorbed the unmasked shares into the sponge. The model would give up at `α`'s draw
+  (a difference of probability `1/|E|` an attempt) or bound those calls as a bad event.
 * The seed's stream (`ZkStream`, Keccak in counter mode) is uniform and independent
   (`LeanPcs.uniformWord`, `uniformElement`).
 * `Run.stackWeight` is abstract (the stack claim's weight); `Secret.values` is a function of the
   stack mask, what the reductions compute is not modelled.
-* `FsSecret.RowsHold` (the plain walk's completeness). Giving up adds no `δ`: the predicates are
+* `FsSecret.Valid` (the witness valid: the plain walk accepts it, see `Rec.rows_hold`). Giving up adds no `δ`: the predicates are
   public, the simulator checks the same. `δ` bounds how often an attempt gives up
   (`pr_not_good_le`, `retry_terminates`), for uniform challenges.
-* The attempts' calls `A`: a hypothesis on `attempt` (`hA`), the walk's and the stages' calls of `π`.
+* The stages' calls and the key's largest variables are `Proto`'s fields (`walkCalls`, `outerCalls`,
+  `finalCalls`, `keyVarsMax`, with their bounds): the stages are any computations of the model.
+* Full extraction of the Rust (e.g. Aeneas) is the remaining route past hand transcription.
 * Not cross-checked: the stack's three revealed values (the plain stack is not reachable from a
   test); the hidden scalars' values only through the rows, which are the verifier's checks on them.
