@@ -34,6 +34,7 @@ public import LeanVM.Pcs.Zk.Env
 public import LeanVM.ZkMode.Hybrid
 public import LeanVM.ZkMode.Adaptive
 public import LeanVM.ZkMode.Rec
+public import LeanVM.ZkMode.Extracted.Rec
 
 public section
 
@@ -101,6 +102,60 @@ theorem LeanPcs.theorems_hold :
 /-- info: 'ZkMode.Rec.srun_counts' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms ZkMode.Rec.srun_counts
+
+/--
+info: 'ZkMode.Extracted.pull_back_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.pull_back_refines
+
+/--
+info: 'ZkMode.Extracted.push_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.push_refines
+
+/--
+info: 'ZkMode.Extracted.aux_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.aux_refines
+
+/--
+info: 'ZkMode.Extracted.read_hidden_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.read_hidden_refines
+
+/--
+info: 'ZkMode.Extracted.add_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.add_refines
+
+/--
+info: 'ZkMode.Extracted.scale_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.scale_refines
+
+/--
+info: 'ZkMode.Extracted.mul_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.mul_refines
+
+/--
+info: 'ZkMode.Extracted.require_eq_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.require_eq_refines
+
+/--
+info: 'ZkMode.Extracted.require_nonzero_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.require_nonzero_refines
 
 /--
 info: 'ZkMode.zeroKnowledge_holds' depends on axioms: [propext, Classical.choice, Quot.sound]

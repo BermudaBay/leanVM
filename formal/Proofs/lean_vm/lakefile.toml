@@ -70,6 +70,15 @@ name = "PolyFun"
 git = "https://github.com/Verified-zkEVM/PolyFun"
 rev = "7f64d8b21a0e52d5f84b1a9477e9e65e44edf429"
 
+# Aeneas's Lean library: the Rust zk code extracted by Charon and Aeneas (`LeanVM/ZkMode/Extracted`)
+# runs on its model of Rust's standard library. The nightly release `nightly-2026.12.17-ab0f217`,
+# on this toolchain and this Mathlib.
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+rev = "ab0f2177190919e93e9ad19ede397c239ab229eb"
+subDir = "backends/lean"
+
 [[lean_lib]]
 name = "LeanVM"
 globs = ["LeanVM.*"]
