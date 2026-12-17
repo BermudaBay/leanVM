@@ -251,45 +251,49 @@ theorem flag_of_trimBad (distinguisher : AskDistinguisher)
 
 /-! ## The bound -/
 
+/-- **The flag's bound at `N` calls** is at most `N / 2^189`. -/
+theorem flagBound_le_div (N : Nat) :
+    (N : ℝ≥0∞) * ((2 : ℝ≥0∞)⁻¹ ^ 192 + (2 * N + 2 : ℕ) / 2 ^ 512) ⊓ 1 ≤
+      ENNReal.ofReal ((N : ℝ) / 2 ^ 189) := by
+  by_cases hQ : 2 ^ 189 ≤ N
+  · refine inf_le_right.trans (ENNReal.one_le_ofReal.mpr ?_)
+    rw [le_div_iff₀ (by positivity), one_mul]
+    exact_mod_cast hQ
+  · refine inf_le_left.trans ?_
+    have hinv : (2 : ℝ≥0∞)⁻¹ ≤ 1 := by simp
+    have h2 : (2 : ℝ≥0∞) * 2⁻¹ = 1 := ENNReal.mul_inv_cancel (by norm_num) (by norm_num)
+    have ha : (2 : ℝ≥0∞)⁻¹ ^ 192 ≤ 2⁻¹ ^ 190 := pow_le_pow_of_le_one zero_le hinv (by norm_num)
+    have hb : ((2 * N + 2 : ℕ) : ℝ≥0∞) / 2 ^ 512 ≤ 2⁻¹ ^ 190 := by
+      have hN : ((2 * N + 2 : ℕ) : ℝ≥0∞) ≤ 2 ^ 192 := by
+        have : 2 * N + 2 ≤ 2 ^ 192 := by omega
+        exact_mod_cast this
+      calc ((2 * N + 2 : ℕ) : ℝ≥0∞) / 2 ^ 512 ≤ 2 ^ 192 / 2 ^ 512 := by gcongr
+        _ = 2⁻¹ ^ 320 := by
+          rw [div_eq_mul_inv, ENNReal.inv_pow, show 512 = 192 + 320 from rfl, pow_add,
+            ← mul_assoc, ← mul_pow, h2, one_pow, one_mul]
+        _ ≤ 2⁻¹ ^ 190 := pow_le_pow_of_le_one zero_le hinv (by norm_num)
+    have hsum : (2 : ℝ≥0∞)⁻¹ ^ 192 + ((2 * N + 2 : ℕ) : ℝ≥0∞) / 2 ^ 512 ≤ 2⁻¹ ^ 189 :=
+      calc _ ≤ (2 : ℝ≥0∞)⁻¹ ^ 190 + 2⁻¹ ^ 190 := add_le_add ha hb
+        _ = 2⁻¹ ^ 189 := by
+          rw [← two_mul, show 190 = 189 + 1 from rfl, pow_succ, mul_comm _ (2 : ℝ≥0∞)⁻¹,
+            ← mul_assoc, h2, one_mul]
+    have hof : ENNReal.ofReal ((N : ℝ) / 2 ^ 189) = (N : ℝ≥0∞) * 2⁻¹ ^ 189 := by
+      rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow (by norm_num),
+        ENNReal.ofReal_ofNat, div_eq_mul_inv, ENNReal.inv_pow, ENNReal.ofReal_natCast]
+    rw [hof]
+    gcongr
+
 /-- The flag's bound is at most the error of the words' step. -/
 theorem flagBound_le (Q : Nat) :
     ((Q + 2 ^ 82 : ℕ) : ℝ≥0∞) *
         ((2 : ℝ≥0∞)⁻¹ ^ 192 + (2 * (Q + 2 ^ 82) + 2 : ℕ) / 2 ^ 512) ⊓ 1 ≤
       ENNReal.ofReal (trimError Q) := by
-  have hreal : ((trimError Q : Rat) : ℝ) = ((Q : ℝ) + 2 ^ 82) / 2 ^ 189 := by
-    simp [trimError]
+  have hreal : ((trimError Q : Rat) : ℝ) = (((Q + 2 ^ 82 : ℕ) : ℝ)) / 2 ^ 189 := by
+    simp only [trimError]
+    push_cast
+    norm_num
   rw [hreal]
-  by_cases hQ : 2 ^ 189 ≤ Q
-  · refine inf_le_right.trans (ENNReal.one_le_ofReal.mpr ?_)
-    rw [le_div_iff₀ (by positivity), one_mul]
-    have : ((2 : ℝ) ^ 189) ≤ Q := by exact_mod_cast hQ
-    linarith [show (0 : ℝ) ≤ 2 ^ 82 by positivity]
-  · refine inf_le_left.trans ?_
-    have hinv : (2 : ℝ≥0∞)⁻¹ ≤ 1 := by simp
-    have h2 : (2 : ℝ≥0∞) * 2⁻¹ = 1 := ENNReal.mul_inv_cancel (by norm_num) (by norm_num)
-    have ha : (2 : ℝ≥0∞)⁻¹ ^ 192 ≤ 2⁻¹ ^ 190 := pow_le_pow_of_le_one zero_le hinv (by norm_num)
-    have hb : ((2 * (Q + 2 ^ 82) + 2 : ℕ) : ℝ≥0∞) / 2 ^ 512 ≤ 2⁻¹ ^ 190 := by
-      have hN : ((2 * (Q + 2 ^ 82) + 2 : ℕ) : ℝ≥0∞) ≤ 2 ^ 192 := by
-        have : 2 * (Q + 2 ^ 82) + 2 ≤ 2 ^ 192 := by omega
-        exact_mod_cast this
-      calc ((2 * (Q + 2 ^ 82) + 2 : ℕ) : ℝ≥0∞) / 2 ^ 512 ≤ 2 ^ 192 / 2 ^ 512 := by gcongr
-        _ = 2⁻¹ ^ 320 := by
-          rw [div_eq_mul_inv, ENNReal.inv_pow, show 512 = 192 + 320 from rfl, pow_add,
-            ← mul_assoc, ← mul_pow, h2, one_pow, one_mul]
-        _ ≤ 2⁻¹ ^ 190 := pow_le_pow_of_le_one zero_le hinv (by norm_num)
-    have hsum : (2 : ℝ≥0∞)⁻¹ ^ 192 + ((2 * (Q + 2 ^ 82) + 2 : ℕ) : ℝ≥0∞) / 2 ^ 512 ≤ 2⁻¹ ^ 189 :=
-      calc _ ≤ (2 : ℝ≥0∞)⁻¹ ^ 190 + 2⁻¹ ^ 190 := add_le_add ha hb
-        _ = 2⁻¹ ^ 189 := by
-          rw [← two_mul, show 190 = 189 + 1 from rfl, pow_succ, mul_comm _ (2 : ℝ≥0∞)⁻¹,
-            ← mul_assoc, h2, one_mul]
-    have hof : ENNReal.ofReal (((Q : ℝ) + 2 ^ 82) / 2 ^ 189) =
-        ((Q + 2 ^ 82 : ℕ) : ℝ≥0∞) * 2⁻¹ ^ 189 := by
-      rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow (by norm_num),
-        ENNReal.ofReal_ofNat, div_eq_mul_inv, ENNReal.inv_pow,
-        show ((Q : ℝ) + 2 ^ 82) = ((Q + 2 ^ 82 : ℕ) : ℝ) by push_cast; norm_num,
-        ENNReal.ofReal_natCast]
-    rw [hof]
-    gcongr
+  exact flagBound_le_div _
 
 /-- **The bad event of the words' step is unlikely** for a distinguisher of at
 most `Q` calls of `π` and `π⁻¹`. -/
