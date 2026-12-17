@@ -159,6 +159,48 @@ info: 'ZkMode.Extracted.require_nonzero_refines' depends on axioms: [propext, Cl
 #print axioms ZkMode.Extracted.require_nonzero_refines
 
 /--
+info: 'ZkMode.Extracted.eq_row_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.eq_row_refines
+
+/--
+info: 'ZkMode.Extracted.challenges_hide_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.challenges_hide_refines
+
+/--
+info: 'ZkMode.Extracted.mask_weight_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.mask_weight_refines
+
+/--
+info: 'ZkMode.Extracted.log_rows_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.log_rows_refines
+
+/--
+info: 'ZkMode.Extracted.rounds_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.rounds_ok
+
+/--
+info: 'ZkMode.Extracted.verify_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.verify_refines
+
+/--
+info: 'ZkMode.Extracted.verify_maskValue' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms ZkMode.Extracted.verify_maskValue
+
+/--
 info: 'ZkMode.zeroKnowledge_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
