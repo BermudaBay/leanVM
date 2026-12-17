@@ -47,7 +47,7 @@ is a straight-line program (`Instr`) over the values it made.
 ## Padded scalars: `x + k` (Lemma P)
 
 In characteristic two `+` is XOR. The prover's `ProverState::add_scalar`
-(`crates/fiat_shamir_prover/src/transcript.rs:94-104`) sends a scalar while hiding as
+(`crates/fiat_shamir_prover/src/transcript.rs`, `Pads::pad`) sends a scalar while hiding as
 `x ^ keys[next]` and advances `next` (`:97`, `:99`). Its keys (`set_keys`, `:48`) are the key
 vector's hidden keys then its auxiliary keys (`crates/experimental_prover/lean_vm_core/src/zk.rs:263-266`),
 the entries the key commitment holds in that order (`KeyVector::words`, `zk.rs:98-100`), each drawn
@@ -107,18 +107,37 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   (`row_claim_refines`: weights `Run.rowEntry`, value `Run.rowValue`, for the `Run` whose rows are the
   record's as affine forms, `affOf` by `Rec.pull`, which is linear, `pull_add`/`pull_smul`), and
   `verify`'s mask placement `Run.maskEntry` (`mask_weights_refines`). Hypotheses there: the key
-  nodes carry their variable's sent value and are in range (`SentBy`, to follow from the walk), and
+  nodes carry their variable's sent value and are in range (`SentBy`, from the walk), and
   the `Run`'s `rounds = log_rows(rows + 2)`. `Extracted/Verify.lean` proves `read_aux` sets each
   auxiliary value's node to the next sent value (`set_aux_sent_refines`, `read_aux_refines`,
   `readAux`) and composes `outer::verify` (`outer_verify_refines`): the shape checked, Lemma S's
   `α, e₁, e₂` conditions, the row claim `Run.rowEntry`/`Run.rowValue` and the mask claim
   `Run.maskEntry`/`Run.maskValue` on the transcript's challenges and the scalars after the auxiliary
-  values. `SentBy` on the read record stays a hypothesis (the whole walk).
+  values, for any sent values the read record's key nodes carry (`SentBy`). `Extracted/Walk.lean`
+  discharges `SentBy` from the whole walk (`outer_verify_walk`): the verifier's walk (`Rec.run`, keys
+  absent) keeps each hidden node's constant its sent value and each auxiliary node at `aux[j].1`
+  with constant `0` (`walkInv_run`), so after `read_aux` the key nodes carry `sentVar sH sent`
+  (`sentBy_of_walkInv`). What stays: the walk as `Rec.run` of the extracted recorder (`lift r`), the
+  `Run`'s record given on the read record's nodes (`hrec`).
 * `lean_vm_zk::masks_full_rank` (Lemma E's check, refactored into while loops and an explicit swap)
   is extracted (`Extracted/Zk`, the verifier crate opaque: `K`'s arithmetic and `E::limb` the
   statement's), and `Extracted/Masks.lean` proves it returns `true` exactly when
   `(maskMatrix m c 0).rank = 3r` on `r` weights of length `m` (`masks_full_rank_refines`): the
   elimination keeps `rank M = rank + rank(rows rank..)`, those rows zero before the column.
+  `masks_hide` (on the stack's weights `[ood0, ood1, claim]` and the key's two, no clone) is
+  extracted too, and `Extracted/Hide.lean` proves that on the model's weights on the mask words
+  (`OnMask`, `HideWeights`) it accepts exactly when the stack's rank is 9 and `KeyGood` holds
+  (`masks_hide_good`), i.e. `StackGood ∧ KeyGood` with the public rest (`masks_hide_iff_good`), and
+  then Lemma E's uniformity of both commitments' revealed values (`masks_hide_uniform`); the prover's
+  early check on the stack's OOD weights is `OodGood`'s rank (`masks_full_rank_ood`). Modelled:
+  `ood_mask_weights`'s and `claim_mask_weights`'s entries the model's weights (`eq_kernel`, `ood_points`
+  opaque).
+* The prover's pads (`Pads::pad`, `ProverState::add_scalar`'s hiding branch) are extracted
+  (`Extracted/Pads`, `primitives` opaque: `F192` is `E`), and `Extracted/Pad.lean` proves that the
+  hidden scalars sent in turn from the first key, every key used (`keys_used() == pads.len()`), are
+  the model's `v + k` (`pads_refine`). Modelled: the prover's calls between `set_hiding(true)` and
+  `set_hiding(false)` as one sequence (`padAll`). lean_pcs `terms.rs` (the stack claim's weight and
+  value `T`) is not extracted: `Run.stackWeight` stays abstract.
   `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
   values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
