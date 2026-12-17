@@ -43,30 +43,69 @@ pub const MASK_VARS: usize = 4;
 /// Lemma E's predicate: the `K`-rank of the revealed values' weights on the mask words is full. `weights[i][j]` is the
 /// weight of value `i` on mask word `j`. A value of `E` is three `K`-linear forms of the `K` words, one per limb.
 pub fn masks_full_rank(weights: &[Vec<E>]) -> bool {
-    let mut rows: Vec<Vec<K>> = weights
-        .iter()
-        .flat_map(|w| [0, 1, 2].map(|limb| w.iter().map(|e| K([e.c0, e.c1, e.c2][limb])).collect::<Vec<K>>()))
-        .collect();
-    let (n_rows, n_cols) = (rows.len(), weights.first().map_or(0, Vec::len));
-    let mut rank = 0;
-    for col in 0..n_cols {
-        let Some(pivot) = (rank..n_rows).find(|&r| rows[r][col] != K::ZERO) else {
-            continue;
-        };
-        rows.swap(rank, pivot);
-        let (top, below) = rows.split_at_mut(rank + 1);
-        let inv = top[rank][col].inv();
-        for row in below {
-            let factor = row[col] * inv;
-            if factor != K::ZERO {
-                for (x, &p) in row[col..].iter_mut().zip(&top[rank][col..]) {
-                    *x = *x + factor * p;
-                }
-            }
+    let mut rows: Vec<Vec<K>> = Vec::new();
+    let mut i = 0;
+    while i < weights.len() {
+        let mut limb = 0;
+        while limb < 3 {
+            rows.push(limb_row(&weights[i], limb));
+            limb += 1;
         }
-        rank += 1;
+        i += 1;
     }
-    rank == n_rows
+    let n_cols = if weights.is_empty() { 0 } else { weights[0].len() };
+    let mut rank = 0;
+    let mut col = 0;
+    while col < n_cols {
+        let pivot = first_nonzero(&rows, rank, col);
+        if pivot < rows.len() {
+            if pivot != rank {
+                let top = core::mem::take(&mut rows[pivot]);
+                rows[pivot] = core::mem::replace(&mut rows[rank], top);
+            }
+            let inv = rows[rank][col].inv();
+            let mut r = rank + 1;
+            while r < rows.len() {
+                let factor = rows[r][col] * inv;
+                add_row(&mut rows, r, rank, factor);
+                r += 1;
+            }
+            rank += 1;
+        }
+        col += 1;
+    }
+    rank == rows.len()
+}
+
+/// Limb `limb` of each weight: a row of Lemma E's matrix.
+fn limb_row(weights: &[E], limb: usize) -> Vec<K> {
+    let mut row = Vec::new();
+    let mut j = 0;
+    while j < weights.len() {
+        row.push(weights[j].limb(limb));
+        j += 1;
+    }
+    row
+}
+
+/// The first row from `from` on whose entry `col` is nonzero; `rows.len()` if none.
+fn first_nonzero(rows: &[Vec<K>], from: usize, col: usize) -> usize {
+    let mut r = from;
+    while r < rows.len() && rows[r][col] == K::ZERO {
+        r += 1;
+    }
+    r
+}
+
+/// Row `r` plus `factor` times row `p` (`r != p`), on their common columns. The pivot row is zero before the pivot
+/// column, so the whole row is the elimination's step.
+fn add_row(rows: &mut [Vec<K>], r: usize, p: usize, factor: K) {
+    let mut c = 0;
+    while c < rows[r].len() && c < rows[p].len() {
+        let x = rows[p][c];
+        rows[r][c] = rows[r][c] + factor * x;
+        c += 1;
+    }
 }
 
 /// The weights on the mask words `at..at + MASK_WORDS` (`at` aligned) of the evaluation at `z`: `eq(z, at + j)`, the

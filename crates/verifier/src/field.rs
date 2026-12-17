@@ -132,6 +132,11 @@ impl E {
         Self { c0, c1, c2 }
     }
 
+    /// Limb `i` (`i < 3`), the coefficient of `y^i`.
+    pub fn limb(self, i: usize) -> K {
+        K([self.c0, self.c1, self.c2][i])
+    }
+
     /// Its transport image: its three words, `c0` first.
     pub fn to_bytes(self) -> [u8; 24] {
         let mut bytes = [0; 24];
