@@ -101,7 +101,8 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   (`transcript.Transcript`: the scalars sent, the challenges drawn; the sponge is Keccak and the
   challenges are the model's `π` anyway), a grind of `grinding_bits = 0` bits (every `u64` degree
   gives 0, `(log2_ceil + 128) - 192` saturating), and `eq_kernel` as `eqk`'s table (its products go
-  through `Scaled`, the field's table multiplication, opaque as `E`'s arithmetic is). `outer.rs`
+  through `Scaled`, the field's table multiplication, `r` itself as `E`'s arithmetic is; `eq_kernel`'s
+  while loops are extracted, `Extracted/EqKernel.lean`, `eq_kernel_ok`). `outer.rs`
   is extracted, and `Extracted/Outer.lean` proves `KeyShape`'s layout `Rec.entries`/`Run.keysAt`
   (`keys_at_refines`, `entries_refines`, `of_refines`), `row_claim` the model's row claim
   (`row_claim_refines`: weights `Run.rowEntry`, value `Run.rowValue`, for the `Run` whose rows are the
@@ -117,8 +118,10 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   discharges `SentBy` from the whole walk (`outer_verify_walk`): the verifier's walk (`Rec.run`, keys
   absent) keeps each hidden node's constant its sent value and each auxiliary node at `aux[j].1`
   with constant `0` (`walkInv_run`), so after `read_aux` the key nodes carry `sentVar sH sent`
-  (`sentBy_of_walkInv`). What stays: the walk as `Rec.run` of the extracted recorder (`lift r`), the
-  `Run`'s record given on the read record's nodes (`hrec`).
+  (`sentBy_of_walkInv`). `read_aux` keeps every side's affine form (`affOf_readAux`: it changes only
+  the key nodes' constants, which `affOf` reads without, `zeroVar`, and the key weights never read,
+  `Rec.pull_keys`), so the `Run`'s record is given on the walk's record (`hrec` on `lift r`). What
+  stays: the walk as `Rec.run` of the extracted recorder (`lift r`).
 * `lean_vm_zk::masks_full_rank` (Lemma E's check, refactored into while loops and an explicit swap)
   is extracted (`Extracted/Zk`, the verifier crate opaque: `K`'s arithmetic and `E::limb` the
   statement's), and `Extracted/Masks.lean` proves it returns `true` exactly when
@@ -129,15 +132,25 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   (`OnMask`, `HideWeights`) it accepts exactly when the stack's rank is 9 and `KeyGood` holds
   (`masks_hide_good`), i.e. `StackGood ∧ KeyGood` with the public rest (`masks_hide_iff_good`), and
   then Lemma E's uniformity of both commitments' revealed values (`masks_hide_uniform`); the prover's
-  early check on the stack's OOD weights is `OodGood`'s rank (`masks_full_rank_ood`). Modelled:
-  `ood_mask_weights`'s and `claim_mask_weights`'s entries the model's weights (`eq_kernel`, `ood_points`
-  opaque).
+  early check on the stack's OOD weights is `OodGood`'s rank (`masks_full_rank_ood`). `ood_mask_weights` and
+  `claim_mask_weights` are extracted too (`eq_on_mask` and the scaling in while loops), and
+  `Extracted/MaskWeights.lean` proves them the model's: each OOD answer's `oodWeight n z` on the mask
+  words at an aligned `at` (`ood_mask_weights_refines`, `eq_on_mask_ok`), the claim's `scale · eq(p, j)`
+  (`claim_mask_weights_refines`), `claimWeight`'s on the mask at `scale = λ^J`
+  (`claim_mask_weights_onMask`). `ood_points` (Keccak of the root) stays opaque: the statements hold
+  for any points it returns, of length `n`.
 * The prover's pads (`Pads::pad`, `ProverState::add_scalar`'s hiding branch) are extracted
   (`Extracted/Pads`, `primitives` opaque: `F192` is `E`), and `Extracted/Pad.lean` proves that the
   hidden scalars sent in turn from the first key, every key used (`keys_used() == pads.len()`), are
   the model's `v + k` (`pads_refine`). Modelled: the prover's calls between `set_hiding(true)` and
-  `set_hiding(false)` as one sequence (`padAll`). lean_pcs `terms.rs` (the stack claim's weight and
-  value `T`) is not extracted: `Run.stackWeight` stays abstract.
+  `set_hiding(false)` as one sequence (`padAll`). lean_pcs `terms.rs`: `Terms.lean` models a
+  term opening's weight (`Term.weight`: a window's `scale · eq(point, i - offset)`, a ring's
+  `Φ(eq(point, i - offset))`, `applyPhi` on the bits; `termsWeight`), and proves the stack claim's
+  `claimWeight` a term weight (`claimWeight_terms`), its mask window `claim_mask_weights`' entries
+  (`window_weight_mask`). The ring term's sums run in parallel (`ring_sums`, `parallel::map_reduce`);
+  its sequential twin `ring_sums_seq` (while loops, a Rust test checks they agree) is extracted
+  (`Extracted/Terms`, `primitives` opaque but `F64`), not yet proved. `products`, `prepare` and
+  `Prepared::value` are not extracted: `Run.stackWeight` stays a field of the `Run`.
   `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
   values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
