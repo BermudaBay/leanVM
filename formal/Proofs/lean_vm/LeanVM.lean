@@ -37,6 +37,7 @@ public import LeanVM.ZkMode.Rec
 public import LeanVM.ZkMode.Extracted.Rec
 public import LeanVM.ZkMode.Extracted.Spartan
 public import LeanVM.ZkMode.Extracted.Outer
+public import LeanVM.ZkMode.Extracted.Verify
 
 public section
 
