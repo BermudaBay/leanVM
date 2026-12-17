@@ -146,7 +146,7 @@ theorem zeroKnowledge_holds : ZeroKnowledge zkSimulator := by
 simulator `zkWeightedSimulator`. -/
 theorem weightedZeroKnowledge_holds : WeightedZeroKnowledge zkWeightedSimulator := by
   intro distinguisher Q hD
-  rw [realWorldWeighted_eq_ask, idealWorldWeighted_eq_ask]
+  rw [weightedRealWorld_eq_ask, weightedIdealWorld_eq_ask]
   exact zeroKnowledge_ask _ Q hD.toAsk
 
 end LeanPcs.Zk

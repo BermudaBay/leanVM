@@ -51,7 +51,7 @@ def WeightedZeroKnowledgeDistinguisher.CallsAtMost
 
 /-- **The real world**: `realWorld` with the honest weighted opening of the distinguisher's weight
 and binding. False for an invalid shape. -/
-def realWorldWeighted (distinguisher : WeightedZeroKnowledgeDistinguisher) : Rpm.Comp Bool := do
+def weightedRealWorld (distinguisher : WeightedZeroKnowledgeDistinguisher) : Rpm.Comp Bool := do
   let choice ← distinguisher
   if choice.shape.Valid then
     let randomness ← Rpm.liftCoins (sampleCommitRandomness choice.shape)
@@ -90,7 +90,7 @@ def WeightedSimulator.permutation (simulator : WeightedSimulator) (x : KeccakSta
 
 /-- **The ideal world**: `idealWorld` with the simulator's proof of the weighted claim of the
 distinguisher's weight and binding, its value `⟨W, words⟩`. False for an invalid shape. -/
-def idealWorldWeighted (simulator : WeightedSimulator)
+def weightedIdealWorld (simulator : WeightedSimulator)
     (distinguisher : WeightedZeroKnowledgeDistinguisher) : Rpm.Coins Bool :=
   let run : StateT simulator.State Rpm.Coins Bool := do
     let choice ← distinguisher.interp simulator.handle
@@ -117,10 +117,10 @@ in the ideal world differ by at most `zeroKnowledgeBound Q`. -/
 def WeightedZeroKnowledge (simulator : WeightedSimulator) : Prop :=
   ∀ (distinguisher : WeightedZeroKnowledgeDistinguisher) (Q : Nat),
     distinguisher.CallsAtMost Q →
-    Rpm.Pr (Rpm.run (realWorldWeighted distinguisher)) (· = true) -
-        Rpm.Pr (idealWorldWeighted simulator distinguisher) (· = true) ≤ zeroKnowledgeBound Q ∧
-      Rpm.Pr (idealWorldWeighted simulator distinguisher) (· = true) -
-        Rpm.Pr (Rpm.run (realWorldWeighted distinguisher)) (· = true) ≤ zeroKnowledgeBound Q
+    Rpm.Pr (Rpm.run (weightedRealWorld distinguisher)) (· = true) -
+        Rpm.Pr (weightedIdealWorld simulator distinguisher) (· = true) ≤ zeroKnowledgeBound Q ∧
+      Rpm.Pr (weightedIdealWorld simulator distinguisher) (· = true) -
+        Rpm.Pr (Rpm.run (weightedRealWorld distinguisher)) (· = true) ≤ zeroKnowledgeBound Q
 
 end LeanPcs
 

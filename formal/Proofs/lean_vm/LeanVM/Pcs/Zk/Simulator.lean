@@ -23,7 +23,7 @@ Each step is a computation of VCVio's coins, read as one of the statement's coin
 (`Rpm.Coins.ofProbComp`), which reading back gives again (`Rpm.Coins.toProbComp_ofProbComp`). So
 the ideal world, read in VCVio, is hybrid `H2'` on the simulator's words, as a computation
 (`ideal_eq`): the ideal world is `idealWith` at the simulator's steps (`idealAsk`,
-`idealWorld_eq_ask`, `idealWorldWeighted_eq_ask`),
+`idealWorld_eq_ask`, `weightedIdealWorld_eq_ask`),
 each step is the game's in the random-oracle run on the simulator's states (`liftState_handle`,
 `liftState_commit`, `liftState_prove`), and with the levels of the tree of level `0` as a state
 the steps are the Merkle-lazy game's (`idealWith_levels`).
@@ -370,9 +370,9 @@ theorem zkWeightedSimulator_handle :
   cases q <;> rfl
 
 /-- **The weighted statement's ideal world** is that of the distinguisher asking on its weights. -/
-theorem idealWorldWeighted_eq_ask (distinguisher : WeightedZeroKnowledgeDistinguisher) :
-    idealWorldWeighted zkWeightedSimulator distinguisher = idealAsk distinguisher.toAsk := by
-  simp only [idealWorldWeighted, idealAsk, idealWith, WeightedZeroKnowledgeDistinguisher.toAsk,
+theorem weightedIdealWorld_eq_ask (distinguisher : WeightedZeroKnowledgeDistinguisher) :
+    weightedIdealWorld zkWeightedSimulator distinguisher = idealAsk distinguisher.toAsk := by
+  simp only [weightedIdealWorld, idealAsk, idealWith, WeightedZeroKnowledgeDistinguisher.toAsk,
     Rpm.Free.interp_map, zkWeightedSimulator_handle]
   simp only [WeightedZeroKnowledgeChoice.toAsk, map_eq_bind_pure_comp, bind_assoc,
     Function.comp_apply, pure_bind, Rpm.Free.bind_def, Rpm.Free.interp_bind, Rpm.Free.pure_def,

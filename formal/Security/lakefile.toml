@@ -23,4 +23,4 @@ globs = ["Security.Probability", "Security.LeanVmSoundness", "Security.LeanVmCom
   "Security.CostMachine", "Security.GuestSoundness", "Security.GuestCompleteness",
   "Security.Theorems", "Security.Corollaries", "Security.LeanPcsSoundness",
   "Security.LeanPcsCompleteness", "Security.LeanPcsZeroKnowledge",
-  "Security.LeanPcsZeroKnowledgeWeighted"]
+  "Security.LeanPcsWeightedZeroKnowledge"]

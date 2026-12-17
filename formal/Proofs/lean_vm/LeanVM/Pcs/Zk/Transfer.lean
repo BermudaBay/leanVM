@@ -1,6 +1,6 @@
 module
 
-public import Security.LeanPcsZeroKnowledgeWeighted
+public import Security.LeanPcsWeightedZeroKnowledge
 public import LeanVM.Pcs.Zk.WithHash
 public import LeanVM.Protocol.Rpm.RpmRelabel
 public import Common.Probability
@@ -12,7 +12,7 @@ import Common.Lemmas
 
 The proof runs on a distinguisher that asks an opening at a point or on a public weight
 (`AskDistinguisher`); the statements' distinguishers are such (`toAsk`) with their real worlds
-(`realWorld_eq_ask`, `realWorldWeighted_eq_ask`).
+(`realWorld_eq_ask`, `weightedRealWorld_eq_ask`).
 
 The real world of `LeanPcs.ZeroKnowledge` (`realWorld`) is a game of the two-oracle transfer
 (`Common.keccak256_transfer2`) whose adversary part is the whole game: the distinguisher's three
@@ -143,9 +143,9 @@ theorem realWorld_eq_ask (distinguisher : ZeroKnowledgeDistinguisher) :
   · rfl
 
 /-- **The weighted statement's real world** is that of the distinguisher asking on its weights. -/
-theorem realWorldWeighted_eq_ask (distinguisher : WeightedZeroKnowledgeDistinguisher) :
-    realWorldWeighted distinguisher = realWorldAsk distinguisher.toAsk := by
-  simp only [realWorldWeighted, realWorldWith, LeanPcs.Prover.commit_eq_withHash,
+theorem weightedRealWorld_eq_ask (distinguisher : WeightedZeroKnowledgeDistinguisher) :
+    weightedRealWorld distinguisher = realWorldAsk distinguisher.toAsk := by
+  simp only [weightedRealWorld, realWorldWith, LeanPcs.Prover.commit_eq_withHash,
     LeanPcs.Prover.proveWeighted_eq_withHash, WeightedZeroKnowledgeDistinguisher.toAsk,
     WeightedZeroKnowledgeChoice.toAsk, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply,
     pure_bind]
