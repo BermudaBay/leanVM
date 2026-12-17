@@ -54,4 +54,6 @@ extract crates/lean_vm_zk lean_vm_zk Zk --start-from lean_vm_zk::masks_full_rank
   --opaque verifier --opaque lean_pcs_verifier
 extract crates/prover/fiat_shamir_prover fiat_shamir_prover Pads \
   --start-from fiat_shamir_prover::transcript::Pads::pad --opaque primitives
+extract crates/lean_pcs/prover lean_pcs_prover Terms --start-from lean_pcs_prover::whir::terms::ring_sums_seq --opaque primitives \
+  --include primitives::field::gf2_64::F64
 exit $status
