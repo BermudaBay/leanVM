@@ -142,12 +142,18 @@ impl Recorder {
         self.push(Node::Lin { constant, a, b })
     }
 
-    /// A new auxiliary value of `kind` whose value, for a prover, is `value`.
-    fn aux(&mut self, kind: Aux, value: impl FnOnce(&Self) -> E) -> Sym {
+    /// A new auxiliary value of `kind` on `x` (and `y`, for a product) whose value, for a prover, is `x * y` or `1 / x`.
+    fn aux(&mut self, kind: Aux, x: Sym, y: Sym) -> Sym {
         let j = self.aux.len() as u32;
         // A prover knows the value, and so the constant the proof will carry: the value plus its key.
         let constant = match &self.keys {
-            Some(keys) => value(self) + keys.aux[j as usize],
+            Some(keys) => {
+                let value = match kind {
+                    Aux::Product => self.value(x) * self.value(y),
+                    Aux::Inverse => self.value(x).inv(),
+                };
+                value + keys.aux[j as usize]
+            }
             None => E::ZERO,
         };
         let node = self.push(Node::Var {
@@ -157,6 +163,80 @@ impl Recorder {
         let Sym::Node(index) = node else { unreachable!() };
         self.aux.push((index, kind));
         node
+    }
+
+    /// The `key`-th hidden scalar, sent as `sent`.
+    fn read_hidden(&mut self, sent: E, key: usize) -> Sym {
+        assert_eq!(key, self.hidden, "hidden scalars are read in order");
+        self.hidden += 1;
+        self.push(Node::Var {
+            var: Var::Hidden(key as u32),
+            constant: sent,
+        })
+    }
+
+    /// `left + right`.
+    fn add(&mut self, left: Sym, right: Sym) -> Sym {
+        match (left, right) {
+            (Sym::Const(a), Sym::Const(b)) => Sym::Const(a + b),
+            (Sym::Const(c), Sym::Node(n)) | (Sym::Node(n), Sym::Const(c)) => self.lin(c, (n, E::ONE), None),
+            (Sym::Node(a), Sym::Node(b)) => self.lin(E::ZERO, (a, E::ONE), Some((b, E::ONE))),
+        }
+    }
+
+    /// `sym * scalar`.
+    fn scale(&mut self, sym: Sym, scalar: E) -> Sym {
+        match sym {
+            Sym::Const(a) => Sym::Const(a * scalar),
+            Sym::Node(n) => self.lin(E::ZERO, (n, scalar), None),
+        }
+    }
+
+    /// `left * right`: a constant scales; two nodes make a product and its row.
+    fn mul(&mut self, left: Sym, right: Sym) -> Sym {
+        match (left, right) {
+            (Sym::Const(a), b) => self.scale(b, a),
+            (a, Sym::Const(b)) => self.scale(a, b),
+            _ => {
+                let product = self.aux(Aux::Product, left, right);
+                self.rows.push([left, right, product]);
+                product
+            }
+        }
+    }
+
+    fn require_eq(&mut self, left: Sym, right: Sym, error: VerifierError) -> Result<(), VerifierError> {
+        match (left, right) {
+            (Sym::Const(a), Sym::Const(b)) => {
+                if self.dry {
+                    Ok(())
+                } else {
+                    crate::require(a == b, error)
+                }
+            }
+            _ => {
+                let difference = self.add(left, right);
+                self.rows.push([difference, Sym::Const(E::ONE), Sym::Const(E::ZERO)]);
+                Ok(())
+            }
+        }
+    }
+
+    fn require_nonzero(&mut self, value: Sym, error: VerifierError) -> Result<(), VerifierError> {
+        match value {
+            Sym::Const(a) => {
+                if self.dry {
+                    Ok(())
+                } else {
+                    crate::require(a != E::ZERO, error)
+                }
+            }
+            Sym::Node(_) => {
+                let inverse = self.aux(Aux::Inverse, value, value);
+                self.rows.push([value, inverse, Sym::Const(E::ONE)]);
+                Ok(())
+            }
+        }
     }
 
     fn value(&self, sym: Sym) -> E {
@@ -183,7 +263,13 @@ impl Recorder {
 
     /// A prover's auxiliary values, which it sends hidden after the main walk.
     pub fn aux_values(&self) -> Vec<E> {
-        self.aux.iter().map(|&(index, _)| self.values[index as usize]).collect()
+        let mut values = Vec::with_capacity(self.aux.len());
+        let mut j = 0;
+        while j < self.aux.len() {
+            values.push(self.values[self.aux[j].0 as usize]);
+            j += 1;
+        }
+        values
     }
 
     /// A prover's value of `sym`.
@@ -206,9 +292,11 @@ impl Recorder {
         assert_eq!(weights.len(), self.nodes.len());
         let mut keys = [vec![E::ZERO; self.hidden], vec![E::ZERO; self.aux.len()]];
         let mut constant = E::ZERO;
-        for (index, node) in self.nodes.iter().enumerate().rev() {
+        let mut index = self.nodes.len();
+        while index > 0 {
+            index -= 1;
             let weight = weights[index];
-            match *node {
+            match self.nodes[index] {
                 Node::Var { var, constant: c } => {
                     constant += weight * c;
                     let (kind, i) = match var {
@@ -237,50 +325,15 @@ impl Recorder {
 
 /// The `key`-th hidden scalar, sent as `sent`.
 pub(crate) fn hidden(sent: E, key: usize) -> Sym {
-    with(|r| {
-        assert_eq!(key, r.hidden, "hidden scalars are read in order");
-        r.hidden += 1;
-        r.push(Node::Var {
-            var: Var::Hidden(key as u32),
-            constant: sent,
-        })
-    })
+    with(|r| r.read_hidden(sent, key))
 }
 
 pub(crate) fn require_eq(left: Sym, right: Sym, error: VerifierError) -> Result<(), VerifierError> {
-    match (left, right) {
-        (Sym::Const(a), Sym::Const(b)) => {
-            if with(|r| r.dry) {
-                Ok(())
-            } else {
-                crate::require(a == b, error)
-            }
-        }
-        _ => {
-            let difference = left + right;
-            with(|r| r.rows.push([difference, Sym::Const(E::ONE), Sym::Const(E::ZERO)]));
-            Ok(())
-        }
-    }
+    with(|r| r.require_eq(left, right, error))
 }
 
 pub(crate) fn require_nonzero(value: Sym, error: VerifierError) -> Result<(), VerifierError> {
-    match value {
-        Sym::Const(a) => {
-            if with(|r| r.dry) {
-                Ok(())
-            } else {
-                crate::require(a != E::ZERO, error)
-            }
-        }
-        Sym::Node(_) => {
-            with(|r| {
-                let inverse = r.aux(Aux::Inverse, |r| r.value(value).inv());
-                r.rows.push([value, inverse, Sym::Const(E::ONE)]);
-            });
-            Ok(())
-        }
-    }
+    with(|r| r.require_nonzero(value, error))
 }
 
 impl From<E> for Sym {
@@ -292,11 +345,7 @@ impl From<E> for Sym {
 impl Add for Sym {
     type Output = Sym;
     fn add(self, rhs: Sym) -> Sym {
-        match (self, rhs) {
-            (Sym::Const(a), Sym::Const(b)) => Sym::Const(a + b),
-            (Sym::Const(c), Sym::Node(n)) | (Sym::Node(n), Sym::Const(c)) => with(|r| r.lin(c, (n, E::ONE), None)),
-            (Sym::Node(a), Sym::Node(b)) => with(|r| r.lin(E::ZERO, (a, E::ONE), Some((b, E::ONE)))),
-        }
+        with(|r| r.add(self, rhs))
     }
 }
 
@@ -309,25 +358,14 @@ impl AddAssign for Sym {
 impl Mul<E> for Sym {
     type Output = Sym;
     fn mul(self, rhs: E) -> Sym {
-        match self {
-            Sym::Const(a) => Sym::Const(a * rhs),
-            Sym::Node(n) => with(|r| r.lin(E::ZERO, (n, rhs), None)),
-        }
+        with(|r| r.scale(self, rhs))
     }
 }
 
 impl Mul for Sym {
     type Output = Sym;
     fn mul(self, rhs: Sym) -> Sym {
-        match (self, rhs) {
-            (Sym::Const(a), b) => b * a,
-            (a, Sym::Const(b)) => a * b,
-            _ => with(|r| {
-                let product = r.aux(Aux::Product, |r| r.value(self) * r.value(rhs));
-                r.rows.push([self, rhs, product]);
-                product
-            }),
-        }
+        with(|r| r.mul(self, rhs))
     }
 }
 
