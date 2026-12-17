@@ -57,10 +57,6 @@ LeanPcs.Complete.completeness_holds
 LeanPcs.Zk.zeroKnowledge_holds
 LeanPcs.Zk.weightedZeroKnowledge_holds
 LeanPcs.Zk.envZeroKnowledge
-ZkMode.zeroKnowledge_of_good
-ZkMode.zeroKnowledge_at
-ZkMode.zeroKnowledge_of_bad_le
-ZkMode.zeroKnowledge_of_uniform
 ZkMode.pr_not_good_le
 ZkMode.stack_rank_witness
 ZkMode.key_rank_witness
@@ -83,6 +79,10 @@ ZkMode.Rec.srun_counts
 ZkMode.Rec.keys_eq
 ZkMode.Rec.keyPlace_eq
 ZkMode.zeroKnowledge_holds
+ZkMode.zkReal_close_ideal
+ZkMode.ideal_close_sim
+ZkMode.attempt_close
+ZkMode.joint_close
 ZkMode.retry_terminates
 ZkMode.retry_good
 ZkMode.Pr_retry_some

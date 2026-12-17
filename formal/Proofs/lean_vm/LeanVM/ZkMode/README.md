@@ -1,8 +1,26 @@
 # zk mode: the model and the Rust
 
-`zeroKnowledge_holds` (`Reject.lean`, over `Compose.lean`) is proved of a model of the review
-branch's Rust (`zk-mode-114ddac`, 1bdcfd3). This note says what ties the model to the Rust and what stays
-modelled. Paths below are the review branch's.
+`zeroKnowledge_holds` (`Hybrid.lean`) is proved of a model of the review branch's Rust
+(`zk-mode-114ddac`, 1bdcfd3; the Fiat–Shamir order below against `zk-mode-1dc2549`). This note says
+what ties the model to the Rust and what stays modelled. Paths below are the review branch's.
+
+## The theorem
+
+The zk proof is an environment of Lemma Z (`Fs.lean`): at most `n` attempts, each committing the
+masked stack, reading the walk's, the outer proof's and `δ`'s challenges by calls of `π`
+(`Proto.walk`, `Proto.outer`, `Proto.final`: any computations of the model), sending the padded
+scalars and the outer proof, committing the masked key vector and opening both commitments; an
+attempt gives up when a predicate of `Run.Good` fails. The simulator (`simAttempt`, `zkSim`) is given
+the public side `Proto` alone and programs `π`. For a distinguisher of `Q_D` calls and attempts of
+`A` calls, the two worlds are within
+
+  `zkModeBound (n A + Q_D) n = (Q + n 2^35)^2 / 2^508 + 2 n (Q + n 2^36) / 2^188 + n / 2^192`,
+
+`Q = n A + Q_D`: Lemma Z inside the environment (`envZeroKnowledge`, `2 n` commitments), then per
+attempt (`attempt_close`, `Hybrid.lean`) the hybrids A (the key claim's value the verifier's,
+completeness), B (the key's OOD answers, rank 6), S (the outer proof, `1/2^192`), P (the padded
+scalars) and the joint step (the stack's OOD answers by rank 6 at its points, then `T` by rank 9 at
+each walk). The one hypothesis on the witness is `FsSecret.RowsHold`.
 
 ## Lemma Rec, the prover's side (`Rec.lean`)
 
@@ -57,12 +75,25 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
 * The walk is a straight-line program over `Sym` (`Rec.Instr`): the Rust's generic code sees a value
   only through `Value`, which has no comparison; this is read off the code, not extracted.
 * `Rec.lean` transcribes `record.rs` by hand; `Run.record` is its pull-back, cross-checked on one run.
-* Public-coin challenges: the hybrids fix the challenges (`Run`); Fiat-Shamir is not modelled.
+* The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
+  ones as `x + k`, as it reads them (`Transcript::next_scalar`, `crates/verifier/src/transcript.rs:232`),
+  between the walk's challenges, and the outer proof's challenges follow its messages: `τ`, the
+  mask's sum, `α`, each round's polynomial then `r_i`, the sides, then `γ`
+  (`crates/verifier/src/zk/spartan.rs:67-88`). The model reads the walk's challenges on the stack's
+  commitment (`Proto.walk`), sends the padded scalars after it, and reads all of `τ, α, r, γ` in one
+  stage on the sent scalars (`Proto.outer`), before the outer proof. The challenges see the sent
+  scalars, as in the Rust, but not interleaved. Not modelled because each interleaving needs the
+  hybrids per message, on a stage that sends and calls `π` in turn: Lemma P per scalar (its key is
+  fresh) and Lemma S per round (each round's Libra mask is fresh, `libraMessages`), with the sides
+  last. The model's Lemmas are stated at fixed challenges, so this is their adaptive form, not
+  proved here.
 * The seed's stream (`ZkStream`, Keccak in counter mode) is uniform and independent
   (`LeanPcs.uniformWord`, `uniformElement`).
 * `Run.stackWeight` is abstract (the stack claim's weight); `Secret.values` is a function of the
   stack mask, what the reductions compute is not modelled.
-* The openings (`Opening.Zk`, Lemma Z) and `Secret.RowsHold` (the plain walk's completeness). With
-  rejection (`zeroKnowledge_holds`) no `δ` enters; it does in `zeroKnowledge_of_bad_le`.
+* `FsSecret.RowsHold` (the plain walk's completeness). Giving up adds no `δ`: the predicates are
+  public, the simulator checks the same. `δ` bounds how often an attempt gives up
+  (`pr_not_good_le`, `retry_terminates`), for uniform challenges.
+* The attempts' calls `A`: a hypothesis on `attempt` (`hA`), the walk's and the stages' calls of `π`.
 * Not cross-checked: the stack's three revealed values (the plain stack is not reachable from a
   test); the hidden scalars' values only through the rows, which are the verifier's checks on them.
