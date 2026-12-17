@@ -159,10 +159,6 @@ section Main
 
 variable {τ : Type} {base : RomBase (StateT τ ProbComp)}
 
-/-- The value and the handles without their coins of `commit`. -/
-def stripOut {α : Type} (r : α × List LazySlot) : α × List LazySlot :=
-  (r.1, r.2.map LazySlot.strip)
-
 /-- The answers drawing the coins of `commit` there. -/
 abbrev earlyAnswer := lazyAnswer lazyOps false (fun _ ↦ realPick)
 
@@ -188,23 +184,20 @@ theorem refuse_aux (hfree : CoinFree base) {α : Type} (slots : List LazySlot)
 
 /-- **The coins of `commit` drawn late, from any handles**: the run drawing them at each
 commitment, from the handles with their coins drawn first, and the run drawing them in each
-opening, have one law, the handles stripped. -/
+opening then the coins of `commit` of the live handles left, have one law. -/
 theorem lazyEqOn_interp (hfree : CoinFree base) {α : Type} (c : EnvComp α) :
     ∀ slots : List LazySlot, LazyEqOn base
-      (lazyOps.lift (Rpm.liftCoins (prefill slots)) >>= fun S ↦
-        stripOut <$> (c.interp earlyAnswer).run S)
-      (stripOut <$> (c.interp lateAnswer).run slots) := by
+      (lazyOps.lift (Rpm.liftCoins (prefill slots)) >>= fun S ↦ (c.interp earlyAnswer).run S)
+      ((c.interp lateAnswer).run slots >>= fun r ↦
+        lazyOps.lift (Rpm.liftCoins (prefill r.2)) >>= fun S ↦ pure (r.1, S)) := by
   induction c with
   | pure a =>
     intro slots
-    simp only [Rpm.Free.interp_pure, StateT.run_pure, map_pure, stripOut]
-    refine (LazyEqOn.coins_bind_congr hfree _ (g := fun _ ↦ pure (a, slots.map LazySlot.strip))
-      fun S hS ↦ ?_).trans (LazyEqOn.coins_const hfree _ _)
-    rw [strip_of_mem_prefill slots S hS]
+    simp only [Rpm.Free.interp_pure, StateT.run_pure, pure_bind]
     exact LazyEqOn.refl _
   | query q k ih =>
     intro slots
-    simp only [Rpm.Free.interp_query, StateT.run_bind, map_bind]
+    simp only [Rpm.Free.interp_query, StateT.run_bind, bind_assoc]
     rcases q with q | ⟨shape, words⟩ | ⟨handle, n, ask⟩
     · simp only [lazyAnswer, StateT.run_lift, bind_assoc, pure_bind]
       exact (LazyEqOn.coins_comm hfree _ _ _).trans (LazyEqOn.bind_right _ fun a ↦ ih a slots)
@@ -232,7 +225,7 @@ theorem lazyEqOn_interp (hfree : CoinFree base) {α : Type} (c : EnvComp α) :
         fun S hS ↦ getElem?_of_mem_prefill slots S hS handle
       rcases hL : slots[handle]? with _ | x
       · refine refuse_aux hfree slots _
-            (fun p S ↦ stripOut <$> ((k p).interp earlyAnswer).run S) (fun S hS ↦ ?_) (ih none slots)
+            (fun p S ↦ ((k p).interp earlyAnswer).run S) (fun S hS ↦ ?_) (ih none slots)
         have h1 := hget S hS
         rw [hL] at h1
         rcases hS' : S[handle]? with _ | y
@@ -241,7 +234,7 @@ theorem lazyEqOn_interp (hfree : CoinFree base) {α : Type} (c : EnvComp α) :
           simp at h1
       · rcases x with _ | e | v
         · refine refuse_aux hfree slots _
-              (fun p S ↦ stripOut <$> ((k p).interp earlyAnswer).run S) (fun S hS ↦ ?_) (ih none slots)
+              (fun p S ↦ ((k p).interp earlyAnswer).run S) (fun S hS ↦ ?_) (ih none slots)
           have h1 := hget S hS
           rw [hL] at h1
           rcases hS' : S[handle]? with _ | y
@@ -259,7 +252,7 @@ theorem lazyEqOn_interp (hfree : CoinFree base) {α : Type} (c : EnvComp α) :
                 lazyProve lazyOps e.shape e.commitment ⟨hn ▸ ask, (hn ▸ ask).valueOf e.words⟩
                   e.firstLevels (some c)
                   (realPick e.shape e.words e.commitment ⟨hn ▸ ask, (hn ▸ ask).valueOf e.words⟩) >>=
-                fun r ↦ stripOut <$>
+                fun r ↦
                   ((k r.1).interp earlyAnswer).run (S0.set handle (.opened (e.view r.2))))
               fun S0 hS0 ↦ ?_).trans ?_
             · have hlen0 : handle < S0.length := by
@@ -281,7 +274,7 @@ theorem lazyEqOn_interp (hfree : CoinFree base) {α : Type} (c : EnvComp α) :
             exact LazyEqOn.refl _
           · simp only [hn, ↓reduceDIte, pure_bind]
             refine refuse_aux hfree slots _
-                (fun p S ↦ stripOut <$> ((k p).interp earlyAnswer).run S) (fun S hS ↦ ?_) (ih none slots)
+                (fun p S ↦ ((k p).interp earlyAnswer).run S) (fun S hS ↦ ?_) (ih none slots)
             have h1 := hget S hS
             rw [hL] at h1
             rcases hS' : S[handle]? with _ | y
@@ -298,7 +291,7 @@ theorem lazyEqOn_interp (hfree : CoinFree base) {α : Type} (c : EnvComp α) :
                 simp only [hn', ↓reduceDIte]
               · rfl
         · refine refuse_aux hfree slots _
-              (fun p S ↦ stripOut <$> ((k p).interp earlyAnswer).run S) (fun S hS ↦ ?_) (ih none slots)
+              (fun p S ↦ ((k p).interp earlyAnswer).run S) (fun S hS ↦ ?_) (ih none slots)
           have h1 := hget S hS
           rw [hL] at h1
           rcases hS' : S[handle]? with _ | y
@@ -307,10 +300,11 @@ theorem lazyEqOn_interp (hfree : CoinFree base) {α : Type} (c : EnvComp α) :
             rcases y <;> simp_all [LazySlot.strip]
 
 /-- **The Merkle-lazy game of an environment draws the coins of `commit` late with the same
-law**, the handles stripped. -/
+law**, the coins of the live handles left drawn at the end. -/
 theorem lazyEqOn_lazyEnvGame (hfree : CoinFree base) (env : EnvComp Bool) :
-    LazyEqOn base (stripOut <$> lazyEnvGame false (fun _ ↦ realPick) env)
-      (stripOut <$> lazyEnvGame true (fun _ ↦ realPick) env) := by
+    LazyEqOn base (lazyEnvGame false (fun _ ↦ realPick) env)
+      (lazyEnvGame true (fun _ ↦ realPick) env >>= fun r ↦
+        lazyOps.lift (Rpm.liftCoins (prefill r.2)) >>= fun S ↦ pure (r.1, S)) := by
   have h := lazyEqOn_interp hfree env []
   simp only [prefill, List.mapM_nil, lift_liftCoins_pure, pure_bind] at h
   exact h
@@ -325,13 +319,19 @@ with one probability. -/
 theorem env_coins_commute (env : EnvComp Bool) :
     Pr{let r ← lazyEnvWorld false (fun _ ↦ realPick) env}[r.1 = true] =
       Pr{let r ← lazyEnvWorld true (fun _ ↦ realPick) env}[r.1 = true] := by
-  have h := (lazyEqOn_lazyEnvGame coinFree_plainBase env (Common.SimState.init Common.KState.zero)
-    ∅).map fun r ↦ r.1.1.1
-  simp only [simulateQ_map, StateT.run_map, Functor.map_map, stripOut] at h
+  have h2 : LazyEqOn plainBase ((fun r ↦ r.1) <$> (lazyEnvGame true (fun _ ↦ realPick) env >>=
+      fun r ↦ lazyOps.lift (Rpm.liftCoins (prefill r.2)) >>= fun S ↦ pure (r.1, S)))
+      ((fun r ↦ r.1) <$> lazyEnvGame true (fun _ ↦ realPick) env) := by
+    rw [map_bind, map_eq_bind_pure_comp]
+    refine LazyEqOn.bind_right _ fun r ↦ ?_
+    rw [map_bind]
+    simp only [map_pure, Function.comp_apply]
+    exact LazyEqOn.coins_const coinFree_plainBase _ _
+  have h := ((lazyEqOn_lazyEnvGame coinFree_plainBase env).map fun r ↦ r.1).trans h2
+  have h' := (h (Common.SimState.init Common.KState.zero) ∅).map fun r ↦ r.1.1
+  simp only [simulateQ_map, StateT.run_map, Functor.map_map] at h'
   simpa only [lazyEnvWorld, runRom, StateT.run'_eq, StateT.run_map, Functor.map_map, prEvent_map]
-    using h.prEvent_eq (· = true)
-
-
+    using h'.prEvent_eq (· = true)
 
 end LeanPcs.Zk
 
