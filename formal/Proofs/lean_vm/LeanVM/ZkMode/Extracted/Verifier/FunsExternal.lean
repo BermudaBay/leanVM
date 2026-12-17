@@ -35,6 +35,7 @@ def field.E.inv (a : field.E) : Result field.E := ok a⁻¹
 def field.E.Insts.CoreOpsArithAddEE.add (a b : field.E) : Result field.E := ok (a + b)
 def field.E.Insts.CoreOpsArithAddAssignE.add_assign (a b : field.E) : Result field.E := ok (a + b)
 def field.E.Insts.CoreOpsArithMulEE.mul (a b : field.E) : Result field.E := ok (a * b)
+def field.E.Insts.CoreOpsArithMulAssignE.mul_assign (a b : field.E) : Result field.E := ok (a * b)
 def field.E.square (a : field.E) : Result field.E := ok (a * a)
 
 def transcript.grinding_bits (_degree : U64) : Result U32 := ok 0#u32
