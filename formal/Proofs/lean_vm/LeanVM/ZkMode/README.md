@@ -102,8 +102,14 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   challenges are the model's `π` anyway), a grind of `grinding_bits = 0` bits (every `u64` degree
   gives 0, `(log2_ceil + 128) - 192` saturating), and `eq_kernel` as `eqk`'s table (its products go
   through `Scaled`, the field's table multiplication, opaque as `E`'s arithmetic is). `outer.rs`
-  is extracted (`row_claim`, `verify`, `KeyShape`) but its refinement (the pull-back onto the key
-  vector, `Run.rowEntry`) is not proved yet.
+  is extracted, and `Extracted/Outer.lean` proves `KeyShape`'s layout `Rec.entries`/`Run.keysAt`
+  (`keys_at_refines`, `entries_refines`, `of_refines`), `row_claim` the model's row claim
+  (`row_claim_refines`: weights `Run.rowEntry`, value `Run.rowValue`, for the `Run` whose rows are the
+  record's as affine forms, `affOf` by `Rec.pull`, which is linear, `pull_add`/`pull_smul`), and
+  `verify`'s mask placement `Run.maskEntry` (`mask_weights_refines`). Hypotheses there: the key
+  nodes carry their variable's sent value and are in range (`SentBy`, to follow from the walk), and
+  the `Run`'s `rounds = log_rows(rows + 2)`. Not proved yet: `read_aux` (`set_aux_sent`) and
+  `outer::verify` composed from these.
   `FsSecret.Valid` follows from `Rec.rows_hold` once the pull-back's forms evaluate to the node
   values (`Recorder::pull_back`'s invariant, `Σ w_i v_i + c` kept, not proved here).
 * The Fiat–Shamir order (`zk-mode-1dc2549`). The Rust absorbs every scalar it reads, the hidden
