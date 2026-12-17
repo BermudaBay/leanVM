@@ -343,6 +343,129 @@ theorem opening_bad_le (o : Opening) (first : Level) (rest : List Level)
         exact hf _ _
     · exact le_trans (le_of_eq (prEvent_eq_zero_of_forall_not _ _ fun r h ↦ hnd h.1)) zero_le
 
+/-! ## The openings of an environment -/
+
+theorem hitBound_mono {N N' : Nat} (h : N ≤ N') : hitBound N ≤ hitBound N' := by
+  have h' : (N : ℝ) ≤ N' := by exact_mod_cast h
+  unfold hitBound
+  gcongr
+
+/-- A computation that records no leaves, then a continuation within a bound from every state. -/
+theorem noNote_bind_le {β : Type} {X : OracleComp LSpec β} (hX : NoNote X)
+    (f : β → OracleComp LSpec Unit) (s : QState) (p : Unit × NState → Prop) {ε : ℝ≥0∞}
+    (h : ∀ b s', Pr{let r ← (nRun (f b)).run (s', [])}[p r] ≤ ε) :
+    Pr{let r ← (nRun (X >>= f)).run (s, [])}[p r] ≤ ε := by
+  rw [nRun_bind, StateT.run_bind, hX.run, bind_map_left]
+  exact prEvent_bind_le_of_forall_le _ _ _ fun r ↦ h _ _
+
+theorem envUnit_query {α : Type} (q : EnvQuery) (k : q.Answer → EnvComp α) (S : List LazySlot) :
+    envUnit (Rpm.Free.query q k) S = (lazyAnswer lazyOps true (fun _ ↦ realPick) q).run S >>=
+      fun r ↦ envUnit (k r.1) r.2 := by
+  simp only [envUnit, Rpm.Free.interp_query, StateT.run_bind, map_bind]
+
+theorem liveCount_set_none {S : List LazySlot} {h : Nat} {e : LazyEntry}
+    (hS : S[h]? = some (.live e)) : liveCount (S.set h .none) + 1 = liveCount S := by
+  unfold liveCount
+  induction S generalizing h with
+  | nil => simp at hS
+  | cons a S ih =>
+    rcases h with _ | h
+    · simp only [List.getElem?_cons_zero, Option.some.injEq] at hS
+      subst hS
+      simp [LazySlot.isLive, List.filter_cons]
+    · simp only [List.getElem?_cons_succ] at hS
+      have := ih hS
+      cases a <;> simp_all [LazySlot.isLive, List.filter_cons]
+
+theorem validSlots_set_none {S : List LazySlot} (hv : ValidSlots S) (h : Nat) :
+    ValidSlots (S.set h .none) := fun e he ↦ by
+  rcases List.mem_or_eq_of_mem_set he with he | he
+  · exact hv e he
+  · cases he
+
+/-- **The openings of the late game of an environment are bad rarely**: from handles of valid
+shapes, with at most `j` live handles and commitments to come, the log and the planted trees are
+bad within `N` queries of `H` with probability at most `j · hitBound (N + j 2^31)`. -/
+theorem envUnit_bad_le {α : Type} (c : EnvComp α) :
+    ∀ (cm j : Nat) (S : List LazySlot) (s : QState) (N : Nat), c.CommitsAtMost cm →
+      ValidSlots S → liveCount S + cm ≤ j →
+      Pr{let r ← (nRun (envUnit c S)).run (s, [])}[NBad N r] ≤ j * hitBound (N + j * 2 ^ 31) := by
+  induction c with
+  | pure a =>
+    intro cm j S s N _ _ _
+    refine le_trans (le_of_eq (prEvent_eq_zero_of_forall_mem_support _ _ fun r hr h ↦ ?_)) zero_le
+    simp only [envUnit, Rpm.Free.interp_pure, StateT.run_pure, map_pure, nRun_pure,
+      StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
+    subst hr
+    rcases h.1 with ⟨_, _, _, _, _, hd⟩ | h
+    · simp at hd
+    · simp at h
+  | query q k ih =>
+    intro cm j S s N hc hv hj
+    obtain ⟨hcq, hkc⟩ := hc
+    rw [envUnit_query]
+    rcases q with q | ⟨shape, words⟩ | ⟨handle, n, ask⟩
+    · simp only [EnvQuery.commitCost, Nat.sub_zero] at hkc
+      simp only [lazyAnswer, StateT.run_lift, bind_assoc, pure_bind]
+      exact noNote_bind_le (noNote_lift _) _ s _ fun a s' ↦ ih a cm j S s' N (hkc a) hv hj
+    · simp only [EnvQuery.commitCost] at hkc hcq
+      simp only [lazyAnswer, StateT.run]
+      split
+      · next hvalid =>
+        simp only [↓reduceIte, pure_bind, bind_assoc]
+        refine noNote_bind_le (noNote_plantFirst _) _ s _ fun fl s' ↦ ?_
+        refine noNote_bind_le (noNote_oodPointsWith _ _) _ s' _ fun o s'' ↦ ?_
+        refine ih _ (cm - 1) j _ s'' N (hkc _)
+          (validSlots_append hv fun e he ↦ by cases he; exact hvalid) ?_
+        rw [liveCount_append]
+        simp only [LazySlot.isLive, ite_true]
+        omega
+      · simp only [pure_bind]
+        refine ih _ (cm - 1) j _ s N (hkc _) (validSlots_append hv fun e he ↦ by cases he) ?_
+        rw [liveCount_append]
+        simp only [LazySlot.isLive, Bool.false_eq_true, ite_false]
+        omega
+    · simp only [EnvQuery.commitCost, Nat.sub_zero] at hkc
+      simp only [lazyAnswer, StateT.run]
+      split
+      · next e hS =>
+        split
+        · next hn =>
+          simp only [↓reduceIte, bind_assoc, pure_bind]
+          have hvalid := hv e (List.mem_of_getElem? hS)
+          have hcount := liveCount_set_none hS
+          obtain ⟨j', rfl⟩ : ∃ j', j = j' + 1 := ⟨j - 1, by omega⟩
+          obtain ⟨levels, hl, hfacts⟩ := ladder_facts hvalid
+          obtain ⟨first, rest, rfl⟩ : ∃ first rest, levels = first :: rest := by
+            rcases levels with _ | ⟨f, r⟩
+            · have := hfacts.three_le_length
+              simp at this
+            · exact ⟨f, r, rfl⟩
+          have herase : (fun r : Option Proof × ProveView ↦
+              envUnit (k r.1) (S.set handle (.opened (e.view r.2)))) =
+              fun r ↦ envUnit (k r.1) (S.set handle .none) :=
+            funext fun r ↦ envUnit_erase _ (by simp only [List.map_set]; rfl)
+          rw [herase, lazyProve_bind _ _ _ _ _ hl (fun p ↦ envUnit (k p) (S.set handle .none))]
+          refine noNote_bind_le (noNote_oodPointsWith _ _) _ s _ fun ood s' ↦ ?_
+          refine noNote_bind_le (noNote_claimSeedWith _ _ _) _ s' _ fun seed s'' ↦ ?_
+          have h1 := opening_bad_le ⟨e.shape, hvalid, e.words, e.commitment,
+            ⟨hn ▸ ask, (hn ▸ ask).valueOf e.words⟩, e.firstLevels, ood,
+            seed, fun _ ↦ pure true⟩ first rest hl (fun p ↦ envUnit (k p) (S.set handle .none)) s''
+            N fun p s₀ ↦ ih p cm j' _ s₀ (N + 2 ^ 31) (hkc _) (validSlots_set_none hv handle)
+              (by omega)
+          simp only [tailPre, bind_assoc] at h1
+          refine h1.trans ?_
+          have hX := hitBound_mono (N := N) (N' := N + (j' + 1) * 2 ^ 31) (by omega)
+          rw [show N + 2 ^ 31 + j' * 2 ^ 31 = N + (j' + 1) * 2 ^ 31 by ring]
+          generalize hitBound (N + (j' + 1) * 2 ^ 31) = X at hX ⊢
+          push_cast
+          rw [add_mul, one_mul, add_comm]
+          exact add_le_add_right hX _
+        · simp only [pure_bind]
+          exact ih _ cm j S s N (hkc _) hv hj
+      · simp only [pure_bind]
+        exact ih _ cm j S s N (hkc _) hv hj
+
 /-! ## The queries of `H` -/
 
 /-- **The queries of `H` of the late world of an environment**, from handles: at most
