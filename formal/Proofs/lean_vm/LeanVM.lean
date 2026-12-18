@@ -33,6 +33,8 @@ public import LeanVM.Pcs.Zk.Main
 public import LeanVM.Pcs.Zk.Env
 public import LeanVM.ZkMode.Hybrid
 public import LeanVM.ZkMode.Accept
+public import LeanVM.ZkMode.Multi
+public import LeanVM.ZkMode.Stream
 public import LeanVM.ZkMode.Adaptive
 public import LeanVM.ZkMode.Rec
 public import LeanVM.ZkMode.Extracted.Rec
