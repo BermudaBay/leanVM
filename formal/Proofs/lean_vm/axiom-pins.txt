@@ -81,6 +81,10 @@ ZkMode.Rec.keys_eq
 ZkMode.Rec.keyPlace_eq
 ZkMode.Rec.rows_hold
 ZkMode.zeroKnowledge_holds
+ZkMode.zeroKnowledge_multi
+ZkMode.zeroKnowledge_multi_stream
+ZkMode.zeroKnowledge_multi_prg
+ZkMode.multi_ideal_close
 ZkMode.record_holds
 ZkMode.FsSecret.valid_of_accepts
 ZkMode.zkReal_close_ideal

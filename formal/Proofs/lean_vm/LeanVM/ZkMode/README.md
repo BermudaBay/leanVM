@@ -183,6 +183,30 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   the public rest (`Run.Good`'s ranks, which `zeroKnowledge_holds`' attempts check) and `prepare_on`'s
   value reveals `r.stackWeight`.
 
+## Several proofs (`Multi.lean`) and the deployed stream (`Stream.lean`)
+
+`zeroKnowledge_multi`: a distinguisher interleaves at most `Q_D` calls of `π`, `π⁻¹` with at most `k`
+proof requests, under one permutation. It picks each statement `P i` and witness `S i` after the
+earlier proofs (`MultiComp ι`). The honest prover's world (`multiReal`: `n` attempts a request, one
+environment of Lemma Z) and the simulator's (`multiSim`: `simTries (P i)` a request, one shared state)
+are within
+
+  `zkMultiBound Q_D k n A = zkModeBound (Q_D + k n A) (k n)`,
+
+when every `S i` `Accepts` and every `(P i).attemptCalls ≤ A`. This is `zkModeBound` at the total
+calls and `k n` attempts. With `n = 8` (`MAX_ZK_ATTEMPTS`) and `A ≤ 2^30`, it is about 2^-105 at
+`Q_D = 2^40` and 2^-100 at `Q_D = 2^64`, for `k = 2^20`.
+
+The proof has two steps.
+* Lemma Z's environment covers all `2 k n` commitments and openings on one simulator state
+  (`envZeroKnowledge`). That is where upstream's Lemma C, a simulated proof rarely programming a bad
+  edge, sits here.
+* A hybrid over the requests (`multi_ideal_close`) uses `attempt_close`, which holds from every state.
+
+`zeroKnowledge_multi_stream`: the same with each proof's coins from a fresh `ZkStream`
+(`multiRealOn … withStream`), within `zkMultiBound + streamAdvantage`. `zeroKnowledge_multi_prg` takes
+`streamAdvantage ≤ ε` as a hypothesis.
+
 ## Hypotheses and scope
 
 * `FsSecret.Accepts` (the witness an accepting execution: the plain walk accepts the hidden values
@@ -210,9 +234,12 @@ and `⟨Run.keyWeight, words⟩` against the verifier's value), and Lemma S's pr
   which compares the production functions' outputs with the extracted twins'. No bounded model check:
   Kani models neither the thread pool (`parallel`, `std::thread`) nor the field's carry-less
   multiplication intrinsics.
-* Keccak: `ood_points` (opaque, Keccak of the root), with the transcript's sponge and the seed's
-  stream (`ZkStream`), taken as the model's `π` and as uniform, independent words
-  (`LeanPcs.uniformWord`, `uniformElement`).
+* Keccak: `ood_points` (opaque, Keccak of the root) and the transcript's sponge, taken as the model's
+  `π`.
+* The seed's stream (`ZkStream`) is no longer assumed uniform. `Stream.lean` transcribes it over `π`
+  (`withStream`), and its PRF assumption is the explicit term `streamAdvantage` in
+  `zeroKnowledge_multi_stream`'s bound: Keccak-256 in counter mode, keyed by the fresh 256-bit seed,
+  against the multi-proof game. It is not proved.
 * The field arithmetic: `E`'s and `K`'s operations are the statement's by definition
   (`Extracted/*/FunsExternal.lean`), pending the field's upstream proof.
 * The thread-local wrappers and operator impls of the recorder, one call each into the extracted
