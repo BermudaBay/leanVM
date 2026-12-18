@@ -9,11 +9,11 @@ mod tests;
 
 use fiat_shamir_prover::ProverState;
 use kit::{dot, mul_base8};
-use lean_pcs_verifier::{Commitment, LOG_INV_RATE, Level, PcsClaim, claim_iv, ladder, ood_points};
+use lean_pcs_verifier::{Commitment, Digest, LOG_INV_RATE, Level, PcsClaim, claim_seed, ladder, ood_points};
 use primitives::field::{F64, F192, F192x8, Prod8};
 use primitives::multilinear::eq_table;
 use rand::CryptoRng;
-use verifier::{Digest, E};
+use verifier::E;
 use whir::{Oracle, prove_whir, sample_lane_randomness};
 
 /// The committed words and the prover's state for [`open`].
@@ -126,7 +126,8 @@ pub fn open(committed: Committed, point: &[E], rng: &mut impl CryptoRng) -> (Pcs
         point: claim_point,
         value: E::from(value),
     };
-    let mut ps = ProverState::new(claim_iv(&claim).words(), [0; 4]);
+    let [iv, public_input] = claim_seed(&claim).map(|half| half.words());
+    let mut ps = ProverState::new(iv, public_input);
     prove_whir(&mut ps, committed, point, lane_evals, rng);
     (claim, ps.into_proof())
 }

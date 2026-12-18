@@ -4,9 +4,7 @@
 //! coefficients and the product sumcheck.
 
 use fiat_shamir_prover::ProverState;
-use fiat_shamir_prover::merkle::Hash;
 use primitives::field::{Acc8, F64, F64x8, F192, F192x8, Prod8, msg_lone8_ext, msg_terms8_ext};
-use primitives::hash::{OUT_LEN, hash_many};
 use verifier::Subspace;
 
 /// Elements a task takes at a time.
@@ -105,15 +103,26 @@ impl Dense {
     }
 }
 
-/// Level `level`'s `k` fold rounds: each round's polynomial, then its challenge.
-pub(crate) fn fold_rounds(ps: &mut ProverState, dense: &mut Dense, level: usize, k: usize) {
-    for round in 0..k {
+/// A proof of work of `bits` bits before the next challenge. Zero bits is nothing.
+pub(crate) fn grind(ps: &mut ProverState, bits: u32) {
+    if bits > 0 {
+        tracing::info_span!("Grind").in_scope(|| ps.grind(bits));
+    }
+}
+
+/// Level `level`'s `k` fold rounds: each round's polynomial, a grind of `bits`, then its challenge. Returns the
+/// challenges.
+pub(crate) fn fold_rounds(ps: &mut ProverState, dense: &mut Dense, level: usize, k: usize, bits: u32) -> Vec<F192> {
+    let round = |round| {
         let _span = tracing::info_span!("Fold round", level, round).entered();
         let [zero, infinity] = dense.message();
         ps.add_round_poly(&[zero, F192::ZERO, infinity], false);
+        grind(ps, bits);
         let alpha = ps.sample();
         (dense.f, dense.w) = (fold_pairs(&dense.f, alpha), fold_pairs(&dense.w, alpha));
-    }
+        alpha
+    };
+    (0..k).map(round).collect()
 }
 
 /// `count` query positions in `0..block_len` in transcript order, duplicates kept: each challenge `c_0 + c_1 y +
@@ -181,28 +190,29 @@ fn tensor(s: &[F64]) -> Vec<F64> {
     t
 }
 
-/// A Merkle tree with every level kept, the leaf digests first and the root last.
-pub(crate) struct MerkleTree {
-    levels: Vec<Vec<Hash>>,
+/// A Merkle tree with every level kept, the leaf digests first and the root last. Its nodes are `N` bytes.
+pub(crate) struct MerkleTree<const N: usize> {
+    levels: Vec<Vec<[u8; N]>>,
 }
 
-impl MerkleTree {
-    /// The tree over its leaf digests.
-    pub(crate) fn from_leaves(leaves: Vec<Hash>) -> Self {
+impl<const N: usize> MerkleTree<N> {
+    /// The tree over its leaf digests, a node the hash of its two children: `hash_many(data, len, out)` writes to `out`
+    /// the `N`-byte hash of each `len`-byte input of `data`.
+    pub(crate) fn from_leaves_with(leaves: Vec<[u8; N]>, hash_many: impl Fn(&[u8], usize, &mut [u8]) + Sync) -> Self {
         assert!(leaves.len().is_power_of_two());
         let mut levels = vec![leaves];
         while let Some(children) = levels.last().filter(|level| level.len() > 1) {
-            let mut parents = vec![[0u8; OUT_LEN]; children.len() / 2];
+            let mut parents = vec![[0u8; N]; children.len() / 2];
             parallel::chunks_mut(&mut parents, 1 << 10, |i, out| {
                 let children = &children[2 * i * (1 << 10)..][..2 * out.len()];
-                hash_many(children.as_flattened(), 2 * OUT_LEN, out.as_flattened_mut());
+                hash_many(children.as_flattened(), 2 * N, out.as_flattened_mut());
             });
             levels.push(parents);
         }
         Self { levels }
     }
 
-    pub(crate) fn root(&self) -> Hash {
+    pub(crate) fn root(&self) -> [u8; N] {
         self.levels[self.levels.len() - 1][0]
     }
 
