@@ -456,7 +456,9 @@ fn code_switch(
     let ood_value =
         dot_par(&eq_ood[..main], &lanes[..main]) + dot(&eq_ood[main..][..cells.len()], cells) + dot(&betas, pad);
     ps.add_scalar(ood_value);
-    tracing::info_span!("Grind").in_scope(|| ps.grind(QUERY_GRINDING_BITS));
+    tracing::info_span!("Grind")
+        .in_scope(|| ps.grind(QUERY_GRINDING_BITS))
+        .expect("a nonce below GRIND_TRIES passes but with negligible probability");
     let queries = sample_queries(ps, 1 << level.log_domain(), level.queries);
     let lam = ps.sample();
     ps.add_merkle_opening(folded.oracle.open(&queries));
@@ -486,7 +488,9 @@ fn base_case(ps: &mut ProverState, level: &Level, folded: Folded) {
         .map(|(&mask_cell, cell)| mask_cell + gamma_star * cell)
         .collect();
     ps.add_scalars(&answer);
-    tracing::info_span!("Grind").in_scope(|| ps.grind(QUERY_GRINDING_BITS));
+    tracing::info_span!("Grind")
+        .in_scope(|| ps.grind(QUERY_GRINDING_BITS))
+        .expect("a nonce below GRIND_TRIES passes but with negligible probability");
     let queries = sample_queries(ps, 1 << level.log_domain(), level.queries);
     let main = 1 << level.main_vars;
     product_sumcheck(ps, weight[..main].to_vec(), answer[..main].to_vec(), 1, F192::ONE);
