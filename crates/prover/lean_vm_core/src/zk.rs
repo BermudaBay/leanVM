@@ -110,7 +110,8 @@ fn prove_spartan(ps: &mut ProverState, sides: [Vec<F192>; 3], mask: &[F192]) -> 
         side
     });
     let (g_c, g) = (mask[0], mask[1..].as_chunks::<2>().0);
-    ps.grind(verifier::grinding_bits(l as u64));
+    ps.grind(verifier::grinding_bits(l as u64))
+        .expect("a nonce below GRIND_TRIES passes but with negligible probability");
     let tau = ps.sample_vec(l);
     // sum_j tau_j (g_j0 + g_j1): the mask's share of the variables still free.
     let mut suffix = (tau.iter().zip(g)).fold(F192::ZERO, |acc, (&t, &[g0, g1])| acc + t * (g0 + g1));

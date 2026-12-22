@@ -40,7 +40,7 @@ A plain proof is a deterministic function of the statement and the witness, so a
 transcript order it leaks:
 
 - the stack's root and its OOD answer;
-- the round messages and final evaluations of every reduction: bus GKR, bytecode share, table sumcheck, Keccak
+- the round messages and final evaluations of every reduction: bus GKR, bytecode value, table sumcheck, Keccak
   reduction and ring switch;
 - the opening's level-0 rows and everything derived from the folded stack.
 
@@ -99,7 +99,7 @@ The key commitment is a leanPCS commitment, absorbed before the bus as the stack
 The hidden section runs from the bus's first message to the stack's mask value `mu` (section 2.5). It covers:
 
 - the bus GKR: roots, rounds, layer values and leaf column values;
-- the bytecode share and its sumcheck;
+- the bytecode value;
 - the table sumcheck: rounds and column values;
 - the Keccak reduction: claims, rounds, layer values and slices;
 - `mu`.
